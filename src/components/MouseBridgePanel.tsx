@@ -576,7 +576,7 @@ export function MouseBridgePanel({
           className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded text-xs font-semibold bg-[#172030] hover:bg-[#1E2A3F] text-amber-300 border border-amber-400/35 transition-colors"
         >
           <Download className="w-3.5 h-3.5" />
-          Scarica aerotrack_local.py (v3 Anti-Wobble)
+          Scarica aerotrack_local.py (v4 Scala + Foto AI)
         </button>
 
         <div className="flex items-center justify-between gap-2 px-2.5 py-2 bg-[#090C11] border border-[#1E2736] rounded font-mono text-[10px] text-slate-300">

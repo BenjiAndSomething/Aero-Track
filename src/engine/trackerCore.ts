@@ -14,6 +14,7 @@
 import { clamp, type NormalizedBox } from "./gimbalPhysics";
 
 export type TrackerStatus = "idle" | "locked" | "searching" | "lost";
+export type DepthTrend = "approaching" | "receding" | "steady";
 
 export interface FrameBuffer {
   width: number;
@@ -41,7 +42,7 @@ export interface TargetSignature {
   weights: Float32Array;
   histogram: Float32Array; // 24 bins (18 hue + 6 achromatic luma)
   discWeights: Float32Array; // Foreground-vs-surround distinctiveness weight per histogram bin
-  scaleCtxR: Float32Array; // 8x8 padded (1.26x) boundary-aware scale context
+  scaleCtxR: Float32Array; // 8x8 padded (1.44x) boundary-aware scale context
   scaleCtxG: Float32Array;
   scaleCtxB: Float32Array;
   meanR: number;
@@ -53,12 +54,15 @@ export interface AppearanceView {
   id: string;
   poseLabel: string;
   isAnchor: boolean;
+  isUserReference?: boolean;
   signature: TargetSignature;
   headingRad: number | null;
+  scaleRatio: number;
   matchCount: number;
   learnedAtStep: number;
   previewRgb: number[]; // Compact 6x6x3 swatch for inspector gallery
   previewSize: number;
+  previewDataUrl?: string;
 }
 
 export interface TrackerState {
@@ -72,11 +76,14 @@ export interface TrackerState {
   activePoseLabel: string;
   baseHeadingRad: number | null;
   stepCount: number;
+  lastLearnedStep: number;
+  lastLearnedPos: { x: number; y: number } | null;
   reacquireStreak: number;
   pendingReacquireBox: NormalizedBox | null;
   confidence: number; // 0..1
   peakMargin: number; // Best peak minus best distant distractor peak
   scaleRatio: number; // Current box scale vs initial anchor box
+  depthTrend: DepthTrend;
   lostSeconds: number;
   label: string;
   trail: Array<{ x: number; y: number }>;
@@ -89,7 +96,7 @@ const SCALE_CTX_LEN = SCALE_CTX_SIZE * SCALE_CTX_SIZE;
 const SCALE_CTX_PAD = 1.44;
 const PREVIEW_SIZE = 6;
 const HIST_BINS = 24;
-const MAX_MEMORY_VIEWS = 8;
+export const MAX_MEMORY_VIEWS = 16;
 
 // Precompute Gaussian spatial weights so central target pixels dominate over corner background
 const GAUSSIAN_WEIGHTS = (() => {
@@ -141,23 +148,28 @@ function createScratch(): ScratchBuffers {
   };
 }
 
-export function createIdleTracker(): TrackerState {
+export function createIdleTracker(
+  preservedUserRefs: AppearanceView[] = []
+): TrackerState {
   return {
     status: "idle",
     box: { x: 0.45, y: 0.45, w: 0.1, h: 0.1 },
     anchorSize: { w: 0.1, h: 0.1 },
     kalman: { x: 0.5, y: 0.5, vx: 0, vy: 0 },
-    signature: null,
-    memoryBank: [],
+    signature: preservedUserRefs[0]?.signature ?? null,
+    memoryBank: preservedUserRefs.slice(0, MAX_MEMORY_VIEWS),
     activeViewId: null,
     activePoseLabel: "",
     baseHeadingRad: null,
     stepCount: 0,
+    lastLearnedStep: 0,
+    lastLearnedPos: null,
     reacquireStreak: 0,
     pendingReacquireBox: null,
     confidence: 0,
     peakMargin: 0,
     scaleRatio: 1,
+    depthTrend: "steady",
     lostSeconds: 0,
     label: "",
     trail: [],
@@ -408,16 +420,72 @@ function scoreScaleContext(
 }
 
 /**
+ * Measures foreground-vs-outer-ring contrast for a candidate box.
+ * Prevents the bounding box from swallowing background when a subject recedes
+ * (moves away and gets smaller) while rewarding tight foreground enclosure.
+ */
+function scoreRingContrast(
+  frame: FrameBuffer,
+  bx: number,
+  by: number,
+  bw: number,
+  bh: number,
+  ref: TargetSignature
+): number {
+  const padX = Math.max(2, bw * 0.28);
+  const padY = Math.max(2, bh * 0.28);
+  const rx0 = Math.max(0, Math.floor(bx - padX));
+  const ry0 = Math.max(0, Math.floor(by - padY));
+  const rx1 = Math.min(frame.width - 1, Math.ceil(bx + bw + padX));
+  const ry1 = Math.min(frame.height - 1, Math.ceil(by + bh + padY));
+
+  let fgMatch = 0;
+  let fgCount = 0;
+  let bgDiff = 0;
+  let bgCount = 0;
+
+  const stepX = Math.max(1, Math.floor((rx1 - rx0) / 8));
+  const stepY = Math.max(1, Math.floor((ry1 - ry0) / 8));
+
+  for (let sy = ry0; sy <= ry1; sy += stepY) {
+    const rowOff = sy * frame.width;
+    const inY = sy >= by && sy <= by + bh;
+    for (let sx = rx0; sx <= rx1; sx += stepX) {
+      const inBox = inY && sx >= bx && sx <= bx + bw;
+      const off = (rowOff + sx) * 4;
+      const d =
+        (Math.abs(frame.data[off] - ref.meanR) +
+          Math.abs(frame.data[off + 1] - ref.meanG) +
+          Math.abs(frame.data[off + 2] - ref.meanB)) /
+        765;
+      if (inBox) {
+        fgMatch += Math.max(0, 1 - d * 2.1);
+        fgCount++;
+      } else {
+        bgDiff += Math.min(1, d * 2.1);
+        bgCount++;
+      }
+    }
+  }
+
+  const fgScore = fgCount > 0 ? fgMatch / fgCount : 0.5;
+  const bgScore = bgCount > 0 ? bgDiff / bgCount : 0.5;
+  return 0.58 * fgScore + 0.42 * bgScore;
+}
+
+/**
  * Initializes manual tracking on a user-drawn bounding box, seeding slot 0
- * of the Multi-View Appearance Memory Bank as the immutable Anchor view.
+ * of the 16-View Appearance Memory Bank as the immutable Anchor view while
+ * preserving any user-uploaded subject reference photos.
  */
 export function initTrackerOnBox(
   frame: FrameBuffer,
   rawBox: NormalizedBox,
-  label = "Soggetto selezionato"
+  label = "Soggetto selezionato",
+  preservedUserRefs: AppearanceView[] = []
 ): TrackerState {
-  const w = clamp(rawBox.w, 0.03, 0.6);
-  const h = clamp(rawBox.h, 0.03, 0.6);
+  const w = clamp(rawBox.w, 0.03, 0.65);
+  const h = clamp(rawBox.h, 0.03, 0.65);
   const x = clamp(rawBox.x, 0, 1 - w);
   const y = clamp(rawBox.y, 0, 1 - h);
   const box: NormalizedBox = { x, y, w, h };
@@ -431,13 +499,19 @@ export function initTrackerOnBox(
     id: `anchor-${Date.now()}`,
     poseLabel: "Iniziale",
     isAnchor: true,
+    isUserReference: false,
     signature,
     headingRad: null,
+    scaleRatio: 1,
     matchCount: 1,
     learnedAtStep: 0,
     previewRgb,
     previewSize: PREVIEW_SIZE,
   };
+
+  const userRefs = preservedUserRefs
+    .filter((v) => v.isUserReference)
+    .slice(0, MAX_MEMORY_VIEWS - 1);
 
   return {
     status: "locked",
@@ -445,19 +519,112 @@ export function initTrackerOnBox(
     anchorSize: { w, h },
     kalman: { x: cx, y: cy, vx: 0, vy: 0 },
     signature,
-    memoryBank: [anchorView],
+    memoryBank: [anchorView, ...userRefs],
     activeViewId: anchorView.id,
     activePoseLabel: "Iniziale",
     baseHeadingRad: null,
     stepCount: 0,
+    lastLearnedStep: 0,
+    lastLearnedPos: { x: cx, y: cy },
     reacquireStreak: 0,
     pendingReacquireBox: null,
     confidence: 0.99,
     peakMargin: 0.35,
     scaleRatio: 1,
+    depthTrend: "steady",
     lostSeconds: 0,
     label,
     trail: [{ x: cx, y: cy }],
+  };
+}
+
+/**
+ * Extracts a protected reference AppearanceView from a user-uploaded photo/image
+ * of the subject (front, back, side, close-up) to help the AI recognize & re-acquire it.
+ */
+export function createReferenceViewFromFrame(
+  refFrame: FrameBuffer,
+  label = "Foto Rif.",
+  previewDataUrl?: string
+): AppearanceView {
+  // Sample tight interior [6%..94%] so border padding acts as outer surround ring
+  const box: NormalizedBox = { x: 0.06, y: 0.06, w: 0.88, h: 0.88 };
+  const signature = extractSignature(refFrame, box);
+  const previewRgb = extractPreviewSwatch(refFrame, box);
+  return {
+    id: `ref-photo-${Date.now()}-${Math.floor(Math.random() * 10000)}`,
+    poseLabel: label,
+    isAnchor: false,
+    isUserReference: true,
+    signature,
+    headingRad: null,
+    scaleRatio: 1,
+    matchCount: 3,
+    learnedAtStep: 0,
+    previewRgb,
+    previewSize: PREVIEW_SIZE,
+    previewDataUrl,
+  };
+}
+
+/**
+ * Adds a user-uploaded reference photo into the tracker's Multi-View Memory Bank.
+ * Works both while locked/searching AND before selecting a target (idle pre-seeding).
+ */
+export function addReferenceViewToTracker(
+  prev: TrackerState,
+  refView: AppearanceView
+): TrackerState {
+  const nextBank = insertIntoMemoryBank(prev.memoryBank, refView, false);
+  return {
+    ...prev,
+    signature: prev.signature ?? refView.signature,
+    memoryBank: nextBank,
+  };
+}
+
+/**
+ * Removes a single user-uploaded reference photo from the memory bank.
+ */
+export function removeReferenceViewFromTracker(
+  prev: TrackerState,
+  viewId: string
+): TrackerState {
+  const nextBank = prev.memoryBank.filter(
+    (v) => v.id !== viewId || v.isAnchor
+  );
+  if (nextBank.length === 0) {
+    return createIdleTracker();
+  }
+  return {
+    ...prev,
+    memoryBank: nextBank,
+    activeViewId:
+      prev.activeViewId === viewId ? nextBank[0].id : prev.activeViewId,
+  };
+}
+
+/**
+ * Starts a full-frame search using pre-uploaded user reference photo(s) even before
+ * manually drawing a box on screen.
+ */
+export function startSearchFromReferences(prev: TrackerState): TrackerState {
+  const refs = prev.memoryBank.filter((v) => v.isUserReference);
+  if (refs.length === 0) return prev;
+  const primary = refs[0];
+  return {
+    ...prev,
+    status: "lost",
+    box: { x: 0.44, y: 0.42, w: 0.12, h: 0.16 },
+    anchorSize: { w: 0.12, h: 0.16 },
+    kalman: { x: 0.5, y: 0.5, vx: 0, vy: 0 },
+    signature: primary.signature,
+    activeViewId: primary.id,
+    activePoseLabel: primary.poseLabel,
+    reacquireStreak: 0,
+    pendingReacquireBox: null,
+    lostSeconds: 2,
+    label: prev.label || "Soggetto da Foto",
   };
 }
 
@@ -490,8 +657,10 @@ export function memorizeCurrentView(
     id: `view-manual-${Date.now()}-${prev.stepCount}`,
     poseLabel,
     isAnchor: false,
+    isUserReference: false,
     signature: freshSig,
     headingRad,
+    scaleRatio: prev.scaleRatio,
     matchCount: 2,
     learnedAtStep: prev.stepCount,
     previewRgb,
@@ -504,20 +673,23 @@ export function memorizeCurrentView(
     memoryBank: nextBank,
     activeViewId: newView.id,
     activePoseLabel: newView.poseLabel,
+    lastLearnedStep: prev.stepCount,
+    lastLearnedPos: { x: prev.kalman.x, y: prev.kalman.y },
   };
 }
 
 /**
- * Resets all learned non-anchor views, keeping only the original user-selected Anchor.
+ * Resets auto-learned views while preserving both the immutable Anchor AND
+ * any user-uploaded reference photos.
  */
 export function resetLearnedViews(prev: TrackerState): TrackerState {
-  if (prev.memoryBank.length <= 1) return prev;
-  const anchor = prev.memoryBank[0];
+  const kept = prev.memoryBank.filter((v) => v.isAnchor || v.isUserReference);
+  if (kept.length === 0) return prev;
   return {
     ...prev,
-    memoryBank: [anchor],
-    activeViewId: anchor.id,
-    activePoseLabel: anchor.poseLabel,
+    memoryBank: kept,
+    activeViewId: kept[0].id,
+    activePoseLabel: kept[0].poseLabel,
   };
 }
 
@@ -813,61 +985,117 @@ export function stepTracker(
   const confidence = clamp(bestMatch.combinedScore, 0, 1);
   const peakMargin = Math.max(0, confidence - secondBestDistant);
 
-  // 5. Boundary-Aware Adaptive Multi-Scale Refinement (0.93x / 1.0x / 1.07x)
+  // 5. Continuous Boundary- & Ring-Contrast Adaptive Multi-Scale Refinement (0.40x..2.40x)
   let adaptedW = prev.box.w;
   let adaptedH = prev.box.h;
-  if (!isRecovering && confidence >= 0.65 && stepCount % 2 === 0) {
+  let depthTrend: DepthTrend = prev.depthTrend;
+
+  if (!isRecovering && confidence >= 0.58) {
     const centerPxX = subX + bwPx * 0.5;
     const centerPxY = subY + bhPx * 0.5;
     const refSig = gallery[bestMatch.bestViewIndex]?.signature ?? gallery[0].signature;
 
     const baseCtxScore = scoreScaleContext(frame, subX, subY, bwPx, bhPx, refSig);
-    let bestScaleFactor = 1.0;
-    let bestScaleScore = 0.35 * bestMatch.combinedScore + 0.65 * baseCtxScore;
+    const baseRingScore = scoreRingContrast(frame, subX, subY, bwPx, bhPx, refSig);
+    let bestFactorW = 1.0;
+    let bestFactorH = 1.0;
+    let bestScaleScore =
+      0.30 * bestMatch.combinedScore + 0.48 * baseCtxScore + 0.22 * baseRingScore;
 
-    for (const factor of [0.9, 1.1]) {
-      const candW = prev.box.w * factor;
-      const candH = prev.box.h * factor;
-      const ratioToAnchor = candW / Math.max(0.02, prev.anchorSize.w);
-      if (ratioToAnchor < 0.55 || ratioToAnchor > 1.9) continue;
+    // Test uniform approaching/receding scales every frame + aspect ratio every 3rd frame
+    const scaleCandidates: Array<[number, number]> =
+      stepCount % 3 === 0
+        ? [
+            [0.92, 0.92],
+            [1.08, 1.08],
+            [0.94, 1.0],
+            [1.06, 1.0],
+          ]
+        : [
+            [0.92, 0.92],
+            [1.08, 1.08],
+          ];
+
+    for (const [fw, fh] of scaleCandidates) {
+      const candW = prev.box.w * fw;
+      const candH = prev.box.h * fh;
+      const ratioW = candW / Math.max(0.02, prev.anchorSize.w);
+      const ratioH = candH / Math.max(0.02, prev.anchorSize.h);
+      const aspectShift = ratioW / Math.max(0.05, ratioH);
+      if (
+        ratioW < 0.4 ||
+        ratioW > 2.4 ||
+        ratioH < 0.4 ||
+        ratioH > 2.4 ||
+        aspectShift < 0.65 ||
+        aspectShift > 1.55
+      ) {
+        continue;
+      }
 
       const cBw = candW * frame.width;
       const cBh = candH * frame.height;
       const cX = centerPxX - cBw * 0.5;
       const cY = centerPxY - cBh * 0.5;
-      if (cX < 0 || cY < 0 || cX + cBw > frame.width || cY + cBh > frame.height) {
+      if (
+        cBw < 6 ||
+        cBh < 6 ||
+        cX < 0 ||
+        cY < 0 ||
+        cX + cBw > frame.width ||
+        cY + cBh > frame.height
+      ) {
         continue;
       }
 
       sampleCandidateIntoScratch(frame, cX, cY, cBw, cBh, scratch);
       const sMatch = scoreScratchAgainstGallery(scratch, gallery);
       const ctxScore = scoreScaleContext(frame, cX, cY, cBw, cBh, refSig);
-      const combinedScale = 0.35 * sMatch.combinedScore + 0.65 * ctxScore;
+      const ringScore = scoreRingContrast(frame, cX, cY, cBw, cBh, refSig);
+      const combinedScale =
+        0.30 * sMatch.combinedScore + 0.48 * ctxScore + 0.22 * ringScore;
 
-      if (combinedScale > bestScaleScore + 0.006) {
+      if (combinedScale > bestScaleScore + 0.005) {
         bestScaleScore = combinedScale;
-        bestScaleFactor = factor;
+        bestFactorW = fw;
+        bestFactorH = fh;
       }
     }
 
-    if (bestScaleFactor !== 1.0) {
+    if (bestFactorW !== 1.0 || bestFactorH !== 1.0) {
       const targetW = clamp(
-        prev.box.w * bestScaleFactor,
-        prev.anchorSize.w * 0.55,
-        Math.min(0.6, prev.anchorSize.w * 1.9)
+        prev.box.w * bestFactorW,
+        Math.max(0.024, prev.anchorSize.w * 0.4),
+        Math.min(0.68, prev.anchorSize.w * 2.4)
       );
       const targetH = clamp(
-        prev.box.h * bestScaleFactor,
-        prev.anchorSize.h * 0.55,
-        Math.min(0.6, prev.anchorSize.h * 1.9)
+        prev.box.h * bestFactorH,
+        Math.max(0.028, prev.anchorSize.h * 0.4),
+        Math.min(0.68, prev.anchorSize.h * 2.4)
       );
-      adaptedW = prev.box.w + (targetW - prev.box.w) * 0.3;
-      adaptedH = prev.box.h + (targetH - prev.box.h) * 0.3;
+      adaptedW = prev.box.w + (targetW - prev.box.w) * 0.36;
+      adaptedH = prev.box.h + (targetH - prev.box.h) * 0.36;
     }
+
+    const areaDelta =
+      (adaptedW * adaptedH - prev.box.w * prev.box.h) /
+      Math.max(1e-5, prev.box.w * prev.box.h);
+    if (areaDelta > 0.012) {
+      depthTrend = "approaching";
+    } else if (areaDelta < -0.012) {
+      depthTrend = "receding";
+    } else if (stepCount % 6 === 0) {
+      depthTrend = "steady";
+    }
+  } else {
+    depthTrend = "steady";
   }
 
   const scaleRatio = Number(
-    (adaptedW / Math.max(0.02, prev.anchorSize.w)).toFixed(2)
+    Math.sqrt(
+      (adaptedW * adaptedH) /
+        Math.max(1e-4, prev.anchorSize.w * prev.anchorSize.h)
+    ).toFixed(2)
   );
 
   // 6. Anti-Impostor Identity Gate + 2-Frame Confirmation
@@ -1001,45 +1229,75 @@ export function stepTracker(
     );
     let activeView = nextBank[bestMatch.bestViewIndex] ?? nextBank[0];
 
-    // 7. Automatic Multi-View Learning (strictly gated on high confidence, anchor agreement & unambiguous peak)
-    const lastLearnedStep = nextBank[nextBank.length - 1]?.learnedAtStep ?? 0;
+    // 7. Event-Driven Zero-Duplicate Multi-View Learning (16 views: motion/heading + scale/distance + pose novelty)
+    let nextLastLearnedStep = prev.lastLearnedStep;
+    let nextLastLearnedPos = prev.lastLearnedPos;
+
+    const movedSinceLastLearn = prev.lastLearnedPos
+      ? Math.hypot(
+          nextCx - prev.lastLearnedPos.x,
+          nextCy - prev.lastLearnedPos.y
+        )
+      : 1;
+
     const canLearnNow =
-      confidence >= 0.72 &&
-      bestMatch.anchorHistSim >= 0.6 &&
-      peakMargin >= 0.045 &&
-      stepCount - lastLearnedStep >= 10;
+      confidence >= 0.62 &&
+      bestMatch.anchorHistSim >= 0.58 &&
+      peakMargin >= 0.04 &&
+      stepCount - prev.lastLearnedStep >= 14;
 
     if (canLearnNow) {
       const headingIsNovel =
         currentHeading !== null &&
+        movedSinceLastLearn >= 0.02 &&
         nextBank.every(
           (v) =>
             v.headingRad === null ||
-            angularDistance(v.headingRad, currentHeading) >= (34 * Math.PI) / 180
+            angularDistance(v.headingRad, currentHeading) >= (35 * Math.PI) / 180
         );
-      const patchIsNovel = bestMatch.bestVisualSim < 0.76;
 
-      if (headingIsNovel || patchIsNovel) {
+      const scaleIsNovel = nextBank.every(
+        (v) =>
+          Math.abs(scaleRatio - (v.scaleRatio || 1)) /
+            Math.max(0.35, v.scaleRatio || 1) >=
+          0.2
+      );
+
+      // Pose/shape novelty: genuinely different silhouette/appearance, NEVER a duplicate of an existing view
+      const poseIsNovel =
+        bestMatch.bestVisualSim < 0.83 &&
+        (speed > 0.025 || movedSinceLastLearn >= 0.015 || bestMatch.bestVisualSim < 0.75);
+
+      const notADuplicate = bestMatch.bestVisualSim < 0.88 || scaleIsNovel;
+
+      if (notADuplicate && (headingIsNovel || scaleIsNovel || poseIsNovel)) {
         const freshSig = extractSignature(frame, nextBox);
         const previewRgb = extractPreviewSwatch(frame, nextBox);
-        const poseLabel = inferPoseLabel(
-          nextBaseHeading,
-          currentHeading,
-          nextBank.length
-        );
+        const basePose = scaleIsNovel && !headingIsNovel
+          ? scaleRatio > 1.15
+            ? `Vicino ${scaleRatio.toFixed(1)}x`
+            : scaleRatio < 0.85
+              ? `Lontano ${scaleRatio.toFixed(1)}x`
+              : inferPoseLabel(nextBaseHeading, currentHeading, nextBank.length)
+          : inferPoseLabel(nextBaseHeading, currentHeading, nextBank.length);
+
         const learnedView: AppearanceView = {
           id: `view-${stepCount}-${Math.round(confidence * 100)}`,
-          poseLabel,
+          poseLabel: basePose,
           isAnchor: false,
+          isUserReference: false,
           signature: freshSig,
           headingRad: currentHeading,
+          scaleRatio,
           matchCount: 1,
           learnedAtStep: stepCount,
           previewRgb,
           previewSize: PREVIEW_SIZE,
         };
-        nextBank = insertIntoMemoryBank(nextBank, learnedView, true);
+        nextBank = insertIntoMemoryBank(nextBank, learnedView, !scaleIsNovel);
         activeView = learnedView;
+        nextLastLearnedStep = stepCount;
+        nextLastLearnedPos = { x: nextCx, y: nextCy };
       }
     }
 
@@ -1059,11 +1317,14 @@ export function stepTracker(
       activePoseLabel: activeView.poseLabel,
       baseHeadingRad: nextBaseHeading,
       stepCount,
+      lastLearnedStep: nextLastLearnedStep,
+      lastLearnedPos: nextLastLearnedPos,
       reacquireStreak: 0,
       pendingReacquireBox: null,
       confidence,
       peakMargin,
       scaleRatio,
+      depthTrend,
       lostSeconds: 0,
       trail: nextTrail,
     };
@@ -1233,8 +1494,10 @@ function scoreScratchAgainstGallery(
         ? clamp(discHistNum / Math.sqrt(discHistDenP * discHistDenQ), 0, 1)
         : rawHistSim;
 
-    if (v === 0) {
-      anchorHistSim = 0.55 * rawHistSim + 0.45 * discHistSim;
+    const viewHistSim = 0.55 * rawHistSim + 0.45 * discHistSim;
+    // Both the Anchor (slot 0) AND user-uploaded reference photos act as trusted identity anchors!
+    if (v === 0 || gallery[v].isUserReference) {
+      anchorHistSim = Math.max(anchorHistSim, viewHistSim);
     }
 
     // 2. ZNCC (lighting-invariant structure) + RGB fidelity + Directional Gradient cosine
@@ -1307,9 +1570,14 @@ function insertIntoMemoryBank(
   view: AppearanceView,
   replaceSamePose = true
 ): AppearanceView[] {
-  if (replaceSamePose) {
+  if (replaceSamePose && !view.isUserReference) {
     const existingIdx = bank.findIndex(
-      (v, idx) => idx > 0 && v.poseLabel === view.poseLabel
+      (v, idx) =>
+        idx > 0 &&
+        !v.isAnchor &&
+        !v.isUserReference &&
+        v.poseLabel === view.poseLabel &&
+        Math.abs((v.scaleRatio || 1) - (view.scaleRatio || 1)) < 0.22
     );
     if (existingIdx !== -1) {
       const next = [...bank];
@@ -1325,14 +1593,22 @@ function insertIntoMemoryBank(
     return [...bank, view];
   }
 
-  let evictIdx = 1;
+  // Smart LRU eviction: never evict Anchor (slot 0) or User Reference Photos if auto-learned slots exist
+  let evictIdx = -1;
   let minScore = Infinity;
-  for (let i = 1; i < bank.length; i++) {
-    const score = bank[i].matchCount;
+  for (let i = 0; i < bank.length; i++) {
+    const v = bank[i];
+    if (v.isAnchor || v.isUserReference) continue;
+    const score = v.matchCount * 1000 + v.learnedAtStep;
     if (score < minScore) {
       minScore = score;
       evictIdx = i;
     }
+  }
+  if (evictIdx === -1) {
+    // Only if every non-anchor slot is a user reference photo, replace oldest non-anchor photo
+    evictIdx = bank.findIndex((v) => !v.isAnchor);
+    if (evictIdx === -1) return bank;
   }
   const next = [...bank];
   next[evictIdx] = view;

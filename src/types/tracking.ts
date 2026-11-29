@@ -3,7 +3,7 @@ import type {
   GimbalMode,
   NormalizedBox,
 } from "../engine/gimbalPhysics";
-import type { TrackerStatus } from "../engine/trackerCore";
+import type { DepthTrend, TrackerStatus } from "../engine/trackerCore";
 
 export type InputSource = "simulation" | "webcam" | "screen" | "video";
 export type InspectorTab = "gimbal" | "mouse" | "ai" | "voice";
@@ -12,9 +12,12 @@ export interface MemorizedViewSummary {
   id: string;
   poseLabel: string;
   isAnchor: boolean;
+  isUserReference?: boolean;
+  scaleRatio?: number;
   matchCount: number;
   previewRgb: number[]; // Compact 6x6x3 RGB swatch for crisp visual preview in UI
   previewSize: number;
+  previewDataUrl?: string; // Crisp miniature thumbnail for uploaded reference photos
 }
 
 export interface LiveTrackFrame {
@@ -47,6 +50,7 @@ export interface TelemetrySnapshot {
   memorizedViews: MemorizedViewSummary[];
   peakMargin: number;
   scaleRatio: number;
+  depthTrend: DepthTrend;
 }
 
 export interface AiDetectedTarget {

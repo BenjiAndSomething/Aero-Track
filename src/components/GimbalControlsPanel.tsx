@@ -1,9 +1,11 @@
-import { BookmarkPlus, RotateCcw } from "lucide-react";
+import { useRef } from "react";
+import { BookmarkPlus, ImagePlus, RotateCcw, Search, X } from "lucide-react";
 import type {
   FramingPreset,
   GimbalConfig,
   GimbalMode,
 } from "../engine/gimbalPhysics";
+import { MAX_MEMORY_VIEWS } from "../engine/trackerCore";
 import type {
   MemorizedViewSummary,
   TelemetrySnapshot,
@@ -19,6 +21,9 @@ interface GimbalControlsPanelProps {
   onToggleThirdsGrid: () => void;
   onMemorizeView: () => void;
   onResetMemory: () => void;
+  onUploadReferencePhotos: (files: FileList) => void;
+  onRemoveReferenceView: (viewId: string) => void;
+  onSearchByReferences: () => void;
 }
 
 const GIMBAL_MODES: Array<{ id: GimbalMode; label: string; desc: string }> = [
@@ -60,7 +65,12 @@ export function GimbalControlsPanel({
   onToggleThirdsGrid,
   onMemorizeView,
   onResetMemory,
+  onUploadReferencePhotos,
+  onRemoveReferenceView,
+  onSearchByReferences,
 }: GimbalControlsPanelProps) {
+  const refPhotoInputRef = useRef<HTMLInputElement | null>(null);
+
   const statusLabel =
     telemetry.status === "locked"
       ? "Agganciato"
@@ -79,10 +89,19 @@ export function GimbalControlsPanel({
           ? "text-rose-400"
           : "text-slate-400";
 
+  const depthLabel =
+    telemetry.depthTrend === "approaching"
+      ? "Avvicinamento"
+      : telemetry.depthTrend === "receding"
+        ? "Allontanamento"
+        : "Distanza stabile";
+
   const activeModeInfo =
     GIMBAL_MODES.find((m) => m.id === config.mode) ?? GIMBAL_MODES[0];
 
   const views = telemetry.memorizedViews;
+  const userRefCount = views.filter((v) => v.isUserReference).length;
+  const autoViewCount = views.filter((v) => !v.isAnchor && !v.isUserReference).length;
 
   return (
     <div className="flex flex-col gap-3.5">
@@ -141,41 +160,93 @@ export function GimbalControlsPanel({
               {telemetry.label}
               {telemetry.activePoseLabel ? ` · ${telemetry.activePoseLabel}` : ""}
             </span>
-            <span className="font-mono tabular-nums text-slate-300 shrink-0 ml-2">
-              {telemetry.scaleRatio.toFixed(2)}x · X:{Math.round(telemetry.cursorX * 100)} Y:
-              {Math.round(telemetry.cursorY * 100)}
+            <span
+              className={`font-mono tabular-nums shrink-0 ml-2 ${
+                telemetry.depthTrend === "approaching"
+                  ? "text-emerald-400"
+                  : telemetry.depthTrend === "receding"
+                    ? "text-sky-400"
+                    : "text-slate-300"
+              }`}
+            >
+              {telemetry.scaleRatio.toFixed(2)}x · {depthLabel}
             </span>
           </div>
         )}
       </div>
 
-      {/* Multi-View Appearance Memory Bank (Front, Side, Back Re-ID) */}
+      {/* Multi-View Appearance Memory Bank (16 Event-Driven Views + Uploaded Reference Photos) */}
       <div className="pb-3 border-b border-[#1E2736]">
         <div className="flex items-center justify-between mb-1.5">
           <h3 className="text-xs font-semibold text-slate-300">
             Memoria Aspetti Multi-Vista
           </h3>
           <span className="text-[11px] font-mono tabular-nums text-slate-400">
-            {views.length}/8 viste
+            {views.length}/{MAX_MEMORY_VIEWS} viste
           </span>
         </div>
 
+        <input
+          ref={refPhotoInputRef}
+          type="file"
+          accept="image/*"
+          multiple
+          aria-label="Carica foto riferimento soggetto"
+          className="hidden"
+          onChange={(e) => {
+            if (e.target.files && e.target.files.length > 0) {
+              onUploadReferencePhotos(e.target.files);
+              e.target.value = "";
+            }
+          }}
+        />
+
         {views.length === 0 ? (
-          <p className="text-[11px] text-slate-400 leading-snug">
-            Appena agganci un soggetto, il sistema memorizza fronte, retro e lati per riagganciarlo dopo le occlusioni senza saltare su altri oggetti.
+          <p className="text-[11px] text-slate-400 leading-snug mb-2">
+            Salva automaticamente solo su cambi reali di posa, direzione o distanza (zero doppioni). Puoi anche caricare foto del soggetto per aiutare l'AI.
           </p>
         ) : (
-          <>
-            <div className="grid grid-cols-4 gap-1.5 mb-2">
-              {views.map((view) => (
-                <AspectSwatchCard
-                  key={view.id}
-                  view={view}
-                  active={view.poseLabel === telemetry.activePoseLabel}
-                />
-              ))}
-            </div>
-            <div className="flex items-center gap-2">
+          <div className="grid grid-cols-4 gap-1.5 mb-2 max-h-36 overflow-y-auto pr-0.5">
+            {views.map((view) => (
+              <AspectSwatchCard
+                key={view.id}
+                view={view}
+                active={view.poseLabel === telemetry.activePoseLabel && telemetry.status === "locked"}
+                onRemove={
+                  view.isUserReference
+                    ? () => onRemoveReferenceView(view.id)
+                    : undefined
+                }
+              />
+            ))}
+          </div>
+        )}
+
+        <div className="flex flex-col gap-1.5">
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => refPhotoInputRef.current?.click()}
+              className="flex-1 inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-sky-300 bg-sky-500/10 hover:bg-sky-500/20 border border-sky-500/35 rounded-md transition-colors whitespace-nowrap"
+            >
+              <ImagePlus className="w-3.5 h-3.5" />
+              Carica Foto Soggetto
+            </button>
+
+            {telemetry.status === "idle" && userRefCount > 0 && (
+              <button
+                type="button"
+                onClick={onSearchByReferences}
+                className="inline-flex items-center justify-center gap-1 px-2.5 py-1.5 text-xs font-medium text-emerald-300 bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/40 rounded-md transition-colors whitespace-nowrap"
+              >
+                <Search className="w-3.5 h-3.5" />
+                Cerca da Foto
+              </button>
+            )}
+          </div>
+
+          {views.length > 0 && (
+            <div className="flex items-center gap-1.5">
               <button
                 type="button"
                 onClick={onMemorizeView}
@@ -188,15 +259,15 @@ export function GimbalControlsPanel({
               <button
                 type="button"
                 onClick={onResetMemory}
-                disabled={views.length <= 1}
+                disabled={autoViewCount === 0}
                 className="inline-flex items-center justify-center gap-1 px-2.5 py-1.5 text-xs font-medium text-slate-300 bg-[#0D1118] hover:bg-[#1A2232] disabled:opacity-40 border border-[#243044] rounded-md transition-colors whitespace-nowrap"
               >
                 <RotateCcw className="w-3 h-3" />
-                Azzera
+                Azzera Auto
               </button>
             </div>
-          </>
-        )}
+          )}
+        </div>
       </div>
 
       {/* Gimbal Mode Selector */}
@@ -390,34 +461,60 @@ export function GimbalControlsPanel({
 function AspectSwatchCard({
   view,
   active,
+  onRemove,
 }: {
   view: MemorizedViewSummary;
   active: boolean;
+  onRemove?: () => void;
 }) {
   const n = view.previewSize || 6;
   const cells: string[] = [];
-  for (let i = 0; i < n * n; i++) {
-    const r = view.previewRgb[i * 3] ?? 20;
-    const g = view.previewRgb[i * 3 + 1] ?? 26;
-    const b = view.previewRgb[i * 3 + 2] ?? 36;
-    cells.push(`rgb(${r},${g},${b})`);
+  if (!view.previewDataUrl) {
+    for (let i = 0; i < n * n; i++) {
+      const r = view.previewRgb[i * 3] ?? 20;
+      const g = view.previewRgb[i * 3 + 1] ?? 26;
+      const b = view.previewRgb[i * 3 + 2] ?? 36;
+      cells.push(`rgb(${r},${g},${b})`);
+    }
   }
 
   return (
     <div
-      className={`flex flex-col items-center p-1 rounded border bg-[#0B0F17] ${
-        active ? "border-emerald-500/70" : "border-[#1E2736]"
+      className={`relative flex flex-col items-center p-1 rounded border bg-[#0B0F17] ${
+        active
+          ? "border-emerald-500/70"
+          : view.isUserReference
+            ? "border-sky-500/50"
+            : "border-[#1E2736]"
       }`}
     >
-      <div
-        aria-hidden="true"
-        className="w-full aspect-square grid rounded-xs overflow-hidden"
-        style={{ gridTemplateColumns: `repeat(${n}, minmax(0, 1fr))` }}
-      >
-        {cells.map((bg, idx) => (
-          <span key={idx} style={{ backgroundColor: bg }} />
-        ))}
-      </div>
+      {onRemove && (
+        <button
+          type="button"
+          onClick={onRemove}
+          aria-label={`Rimuovi ${view.poseLabel}`}
+          className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-[#0D1118] border border-slate-600 text-slate-300 hover:text-rose-400 hover:border-rose-400 flex items-center justify-center"
+        >
+          <X className="w-2.5 h-2.5" />
+        </button>
+      )}
+      {view.previewDataUrl ? (
+        <img
+          src={view.previewDataUrl}
+          alt={view.poseLabel}
+          className="w-full aspect-square object-cover rounded-xs"
+        />
+      ) : (
+        <div
+          aria-hidden="true"
+          className="w-full aspect-square grid rounded-xs overflow-hidden"
+          style={{ gridTemplateColumns: `repeat(${n}, minmax(0, 1fr))` }}
+        >
+          {cells.map((bg, idx) => (
+            <span key={idx} style={{ backgroundColor: bg }} />
+          ))}
+        </div>
+      )}
       <span className="mt-1 text-[10px] font-medium text-slate-300 truncate max-w-full">
         {view.poseLabel}
       </span>

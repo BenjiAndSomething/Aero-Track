@@ -9,9 +9,13 @@ import {
   viewportToSensor,
 } from "./gimbalPhysics";
 import {
+  addReferenceViewToTracker,
+  createReferenceViewFromFrame,
   fitBoxAroundPoint,
   initTrackerOnBox,
+  MAX_MEMORY_VIEWS,
   memorizeCurrentView,
+  removeReferenceViewFromTracker,
   resetLearnedViews,
   stepTracker,
   type FrameBuffer,
@@ -583,4 +587,122 @@ test("anti-wobble closed-loop controller converges cleanly under 3-frame game ca
     signFlips <= 1,
     `Expected zero pendulum wobble (<=1 sign flip), got ${signFlips} flips`
   );
+});
+
+test("v4 tracker adapts bounding box when subject recedes (shrinks) and detects depthTrend", () => {
+  const w = 160;
+  const h = 90;
+  const startRect = { x: 0.4, y: 0.36, w: 0.16, h: 0.2 };
+  const red: [number, number, number] = [235, 42, 68];
+
+  let tracker = initTrackerOnBox(
+    makeSyntheticFrameMulti(w, h, [{ ...startRect, color: red, stripe: "horizontal" }]),
+    startRect,
+    "Receding"
+  );
+
+  let sawReceding = false;
+  for (let i = 1; i <= 28; i++) {
+    const shrink = 1 - (i / 28) * 0.42; // down to ~0.58x
+    const nw = startRect.w * shrink;
+    const nh = startRect.h * shrink;
+    const nx = 0.48 - nw * 0.5;
+    const ny = 0.46 - nh * 0.5;
+    tracker = stepTracker(
+      tracker,
+      makeSyntheticFrameMulti(w, h, [{ x: nx, y: ny, w: nw, h: nh, color: red, stripe: "horizontal" }]),
+      1 / 30
+    );
+    if (tracker.depthTrend === "receding") sawReceding = true;
+  }
+
+  assert.equal(tracker.status, "locked");
+  assert.ok(
+    tracker.scaleRatio < 0.85,
+    `Expected scaleRatio to shrink below 0.85 when receding, got ${tracker.scaleRatio}`
+  );
+  assert.equal(sawReceding, true);
+});
+
+test("v4 event-driven 16-view memory stores ZERO duplicates when subject is stationary", () => {
+  assert.equal(MAX_MEMORY_VIEWS, 16);
+  const w = 160;
+  const h = 90;
+  const rect = { x: 0.42, y: 0.4, w: 0.12, h: 0.14 };
+  const red: [number, number, number] = [235, 42, 68];
+  const staticFrame = makeSyntheticFrameMulti(w, h, [
+    { ...rect, color: red, stripe: "horizontal" },
+  ]);
+
+  let tracker = initTrackerOnBox(staticFrame, rect, "Stationary");
+  assert.equal(tracker.memoryBank.length, 1);
+
+  // Run 80 frames (~2.7 seconds) with a completely stationary subject
+  for (let i = 0; i < 80; i++) {
+    tracker = stepTracker(tracker, staticFrame, 1 / 30);
+  }
+
+  assert.equal(tracker.status, "locked");
+  assert.equal(
+    tracker.memoryBank.length,
+    1,
+    `Expected zero duplicate views while stationary, got ${tracker.memoryBank.length}`
+  );
+});
+
+test("v4 uploaded reference photo unlocks Re-ID of a completely different back/side angle and survives resetLearnedViews", () => {
+  const w = 160;
+  const h = 90;
+  const frontRect = { x: 0.25, y: 0.4, w: 0.1, h: 0.12 };
+  const redFront: [number, number, number] = [235, 38, 68];
+  const blueBack: [number, number, number] = [45, 130, 240];
+
+  // Lock initially on RED front view
+  let tracker = initTrackerOnBox(
+    makeSyntheticFrameMulti(w, h, [{ ...frontRect, color: redFront, stripe: "horizontal" }]),
+    frontRect,
+    "Personaggio"
+  );
+
+  // User uploads a custom reference photo showing the BLUE back view of the character!
+  const backPhotoFrame = makeSyntheticFrameMulti(96, 96, [
+    { x: 0.05, y: 0.05, w: 0.9, h: 0.9, color: blueBack, stripe: "vertical" },
+  ]);
+  const refView = createReferenceViewFromFrame(backPhotoFrame, "Foto #1");
+  assert.equal(refView.isUserReference, true);
+  tracker = addReferenceViewToTracker(tracker, refView);
+  assert.equal(tracker.memoryBank.length, 2);
+
+  // Resetting auto-learned views MUST keep BOTH Anchor AND uploaded reference photo!
+  tracker = resetLearnedViews(tracker);
+  assert.equal(tracker.memoryBank.length, 2);
+
+  // Subject turns around (now showing BLUE back) at a new location after brief occlusion
+  const emptyFrame = makeSyntheticFrameMulti(w, h, []);
+  for (let i = 0; i < 35; i++) {
+    tracker = stepTracker(tracker, emptyFrame, 0.05);
+  }
+  assert.equal(tracker.status, "lost");
+
+  const turnedAroundFrame = makeSyntheticFrameMulti(w, h, [
+    { x: 0.68, y: 0.5, w: frontRect.w, h: frontRect.h, color: blueBack, stripe: "vertical" },
+  ]);
+  for (let i = 0; i < 8; i++) {
+    tracker = stepTracker(tracker, turnedAroundFrame, 1 / 30);
+  }
+
+  assert.equal(tracker.status, "locked");
+  const actualCx = tracker.box.x + tracker.box.w * 0.5;
+  assert.ok(
+    Math.abs(actualCx - 0.73) < 0.06,
+    `Expected re-lock on uploaded back photo at x~0.73, got ${actualCx.toFixed(2)}`
+  );
+
+  // Removing the uploaded reference view cleanly removes it while keeping anchor
+  tracker = removeReferenceViewFromTracker(tracker, refView.id);
+  assert.equal(
+    tracker.memoryBank.some((v) => v.id === refView.id),
+    false
+  );
+  assert.equal(tracker.memoryBank[0].isAnchor, true);
 });

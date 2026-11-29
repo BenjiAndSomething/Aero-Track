@@ -32,11 +32,15 @@ import {
   type NormalizedBox,
 } from "../engine/gimbalPhysics";
 import {
+  addReferenceViewToTracker,
   createIdleTracker,
+  createReferenceViewFromFrame,
   fitBoxAroundPoint,
   initTrackerOnBox,
   memorizeCurrentView,
+  removeReferenceViewFromTracker,
   resetLearnedViews,
+  startSearchFromReferences,
   stepTracker,
   type FrameBuffer,
   type TrackerState,
@@ -61,6 +65,9 @@ export interface GimbalViewportHandle {
   resetCamera: () => void;
   memorizeView: (customPose?: string) => boolean;
   resetMemory: () => void;
+  addReferencePhotos: (files: FileList | File[]) => Promise<number>;
+  removeReferenceView: (viewId: string) => void;
+  searchByReferences: () => boolean;
   startRecording: () => boolean;
   stopRecording: () => void;
 }
@@ -223,7 +230,27 @@ export const GimbalViewport = forwardRef<
     };
   };
 
-  // Expose imperative actions to parent (AI lock, voice command lock, recording, capture)
+  const getPreservedUserRefs = () =>
+    trackerRef.current.memoryBank.filter((v) => v.isUserReference);
+
+  const lockWithPreservedRefs = (
+    buf: FrameBuffer,
+    box: NormalizedBox,
+    label?: string
+  ) => {
+    trackerRef.current = initTrackerOnBox(
+      buf,
+      box,
+      label,
+      getPreservedUserRefs()
+    );
+  };
+
+  const resetToIdlePreservingRefs = () => {
+    trackerRef.current = createIdleTracker(getPreservedUserRefs());
+  };
+
+  // Expose imperative actions to parent (AI lock, voice command lock, recording, capture, reference photos)
   useImperativeHandle(ref, () => ({
     captureSensorFrameBase64: () => {
       const sensorCanvas = sensorCanvasRef.current;
@@ -235,13 +262,13 @@ export const GimbalViewport = forwardRef<
     lockSensorBox: (box: NormalizedBox, label = "Bersaglio AI") => {
       const buf = readAnalysisBuffer();
       if (!buf) return;
-      trackerRef.current = initTrackerOnBox(buf, box, label);
+      lockWithPreservedRefs(buf, box, label);
     },
     unlockTarget: () => {
-      trackerRef.current = createIdleTracker();
+      resetToIdlePreservingRefs();
     },
     resetCamera: () => {
-      trackerRef.current = createIdleTracker();
+      resetToIdlePreservingRefs();
       gimbalRef.current = createInitialGimbalState(1.0);
     },
     memorizeView: (customPose?: string) => {
@@ -257,6 +284,80 @@ export const GimbalViewport = forwardRef<
     },
     resetMemory: () => {
       trackerRef.current = resetLearnedViews(trackerRef.current);
+    },
+    addReferencePhotos: async (files: FileList | File[]) => {
+      const list = Array.from(files).filter((f) => f.type.startsWith("image/"));
+      if (list.length === 0) return 0;
+
+      const decodeFileToRef = (file: File, index: number) =>
+        new Promise<void>((resolve) => {
+          const url = URL.createObjectURL(file);
+          const img = new Image();
+          img.onload = () => {
+            try {
+              const cw = 96;
+              const ch = 96;
+              const c = document.createElement("canvas");
+              c.width = cw;
+              c.height = ch;
+              const ctx2d = c.getContext("2d", { willReadFrequently: true });
+              if (ctx2d) {
+                // Draw image centered (cover crop) for crisp aspect signature
+                const scale = Math.max(cw / Math.max(1, img.width), ch / Math.max(1, img.height));
+                const dw = img.width * scale;
+                const dh = img.height * scale;
+                ctx2d.drawImage(img, (cw - dw) / 2, (ch - dh) / 2, dw, dh);
+                const imgData = ctx2d.getImageData(0, 0, cw, ch);
+                const thumbUrl = c.toDataURL("image/jpeg", 0.78);
+                const existingPhotoCount =
+                  trackerRef.current.memoryBank.filter((v) => v.isUserReference)
+                    .length + 1;
+                const label = `Foto #${existingPhotoCount + index * 0}`;
+                const refView = createReferenceViewFromFrame(
+                  { width: cw, height: ch, data: imgData.data },
+                  label,
+                  thumbUrl
+                );
+                trackerRef.current = addReferenceViewToTracker(
+                  trackerRef.current,
+                  refView
+                );
+              }
+            } finally {
+              URL.revokeObjectURL(url);
+              resolve();
+            }
+          };
+          img.onerror = () => {
+            URL.revokeObjectURL(url);
+            resolve();
+          };
+          img.src = url;
+        });
+
+      let added = 0;
+      for (let i = 0; i < list.length; i++) {
+        const before = trackerRef.current.memoryBank.length;
+        await decodeFileToRef(list[i], i);
+        if (trackerRef.current.memoryBank.length >= before) {
+          added++;
+        }
+      }
+      return added;
+    },
+    removeReferenceView: (viewId: string) => {
+      trackerRef.current = removeReferenceViewFromTracker(
+        trackerRef.current,
+        viewId
+      );
+    },
+    searchByReferences: () => {
+      const hasRefs = trackerRef.current.memoryBank.some(
+        (v) => v.isUserReference
+      );
+      if (!hasRefs) return false;
+      trackerRef.current = startSearchFromReferences(trackerRef.current);
+      return true;
     },
     startRecording: () => {
       const canvas = displayCanvasRef.current;
@@ -665,12 +766,16 @@ export const GimbalViewport = forwardRef<
               id: v.id,
               poseLabel: v.poseLabel,
               isAnchor: v.isAnchor,
+              isUserReference: v.isUserReference,
+              scaleRatio: v.scaleRatio,
               matchCount: v.matchCount,
               previewRgb: v.previewRgb,
               previewSize: v.previewSize,
+              previewDataUrl: v.previewDataUrl,
             })),
             peakMargin: t.peakMargin,
             scaleRatio: t.scaleRatio,
+            depthTrend: t.depthTrend,
           };
           pushTelemetry(snapshot);
           setHudStatus({
@@ -804,12 +909,12 @@ export const GimbalViewport = forwardRef<
             h: near.h * 1.1,
           };
           matchedLabel = near.label;
-          trackerRef.current = initTrackerOnBox(buf, selectedBox, matchedLabel);
+          lockWithPreservedRefs(buf, selectedBox, matchedLabel);
           return;
         }
       }
       selectedBox = fitBoxAroundPoint(buf, sp.x, sp.y);
-      trackerRef.current = initTrackerOnBox(buf, selectedBox, matchedLabel);
+      lockWithPreservedRefs(buf, selectedBox, matchedLabel);
     } else {
       const p1 = toSensorPoint(Math.min(startX, currX), Math.min(startY, currY));
       const p2 = toSensorPoint(Math.max(startX, currX), Math.max(startY, currY));
@@ -827,7 +932,7 @@ export const GimbalViewport = forwardRef<
         const near = actors.find((a) => Math.hypot(a.x - cx, a.y - cy) < 0.09);
         if (near) label = near.label;
       }
-      trackerRef.current = initTrackerOnBox(buf, selectedBox, label);
+      lockWithPreservedRefs(buf, selectedBox, label);
     }
   };
 
@@ -1161,7 +1266,7 @@ export const GimbalViewport = forwardRef<
           <button
             type="button"
             onClick={() => {
-              trackerRef.current = createIdleTracker();
+              resetToIdlePreservingRefs();
               gimbalRef.current = createInitialGimbalState(1.0);
             }}
             className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-slate-300 bg-[#161D2B] hover:bg-[#1E2736] border border-[#243044] rounded-md transition-colors whitespace-nowrap"
@@ -1173,7 +1278,7 @@ export const GimbalViewport = forwardRef<
           <button
             type="button"
             onClick={() => {
-              trackerRef.current = createIdleTracker();
+              resetToIdlePreservingRefs();
             }}
             disabled={hudStatus.status === "idle"}
             className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-rose-300 bg-rose-500/10 hover:bg-rose-500/20 disabled:opacity-40 disabled:pointer-events-none border border-rose-500/30 rounded-md transition-colors whitespace-nowrap"
@@ -1208,7 +1313,7 @@ export const GimbalViewport = forwardRef<
                     w: live.w * 1.16,
                     h: live.h * 1.16,
                   };
-                  trackerRef.current = initTrackerOnBox(buf, box, live.label);
+                  lockWithPreservedRefs(buf, box, live.label);
                 }}
                 className="px-2.5 py-1 text-xs font-medium text-slate-200 bg-[#151C28] hover:bg-[#1E2736] hover:text-amber-300 border border-[#243044] rounded transition-colors whitespace-nowrap shrink-0"
               >

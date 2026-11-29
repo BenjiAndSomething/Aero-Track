@@ -66,6 +66,7 @@ const INITIAL_TELEMETRY: TelemetrySnapshot = {
   memorizedViews: [],
   peakMargin: 0,
   scaleRatio: 1,
+  depthTrend: "steady",
 };
 
 export default function App() {
@@ -632,7 +633,27 @@ export default function App() {
                 }}
                 onResetMemory={() => {
                   viewportRef.current?.resetMemory();
-                  showNotice("Memoria aspetti reimpostata alla vista iniziale.");
+                  showNotice("Viste automatiche azzerate (vista iniziale e foto caricate mantenute).");
+                }}
+                onUploadReferencePhotos={async (files) => {
+                  const count =
+                    (await viewportRef.current?.addReferencePhotos(files)) ?? 0;
+                  if (count > 0) {
+                    showNotice(
+                      count === 1
+                        ? "Foto riferimento aggiunta alla memoria AI del soggetto."
+                        : `${count} foto riferimento aggiunte alla memoria AI del soggetto.`
+                    );
+                  }
+                }}
+                onRemoveReferenceView={(viewId) => {
+                  viewportRef.current?.removeReferenceView(viewId);
+                }}
+                onSearchByReferences={() => {
+                  const ok = viewportRef.current?.searchByReferences();
+                  if (ok) {
+                    showNotice("Ricerca automatica del soggetto avviata dalle foto caricate.");
+                  }
                 }}
               />
             )}
