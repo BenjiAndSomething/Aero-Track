@@ -6,7 +6,7 @@ import type {
 import type { DepthTrend, TrackerStatus } from "../engine/trackerCore";
 
 export type InputSource = "simulation" | "webcam" | "screen" | "video";
-export type InspectorTab = "gimbal" | "mouse" | "ai" | "voice";
+export type InspectorTab = "gimbal" | "mouse" | "log" | "ai" | "voice";
 
 export interface MemorizedViewSummary {
   id: string;
@@ -51,6 +51,8 @@ export interface TelemetrySnapshot {
   peakMargin: number;
   scaleRatio: number;
   depthTrend: DepthTrend;
+  negativeCount?: number;
+  correctionCount?: number;
 }
 
 export interface AiDetectedTarget {

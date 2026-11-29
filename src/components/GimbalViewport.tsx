@@ -33,6 +33,8 @@ import {
 } from "../engine/gimbalPhysics";
 import {
   addReferenceViewToTracker,
+  applyUserCorrection,
+  clearNegativeBank,
   createIdleTracker,
   createReferenceViewFromFrame,
   fitBoxAroundPoint,
@@ -57,6 +59,10 @@ import type {
   LiveTrackFrame,
   TelemetrySnapshot,
 } from "../types/tracking";
+import {
+  resolveTrackingBoxVisualState,
+  type TrackingBoxVisualState,
+} from "../engine/trackingLog";
 
 export interface GimbalViewportHandle {
   captureSensorFrameBase64: () => string | null;
@@ -65,6 +71,7 @@ export interface GimbalViewportHandle {
   resetCamera: () => void;
   memorizeView: (customPose?: string) => boolean;
   resetMemory: () => void;
+  clearNegatives: () => void;
   addReferencePhotos: (files: FileList | File[]) => Promise<number>;
   removeReferenceView: (viewId: string) => void;
   searchByReferences: () => boolean;
@@ -81,7 +88,14 @@ interface GimbalViewportProps {
   showThirdsGrid: boolean;
   showPipRadar: boolean;
   onTogglePipRadar: () => void;
+  correctionMode?: boolean;
+  onCorrectionApplied?: (negativeCount: number, correctionCount: number) => void;
   aiTargets: AiDetectedTarget[];
+  externalAlert?: {
+    bridgeError?: boolean;
+    userOverride?: boolean;
+    pausedByF8?: boolean;
+  };
   onTelemetry: (snapshot: TelemetrySnapshot) => void;
   onLiveFrame?: (frame: LiveTrackFrame) => void;
   onRecordingChange: (recording: boolean) => void;
@@ -114,7 +128,10 @@ export const GimbalViewport = forwardRef<
     showThirdsGrid,
     showPipRadar,
     onTogglePipRadar,
+    correctionMode = false,
+    onCorrectionApplied,
     aiTargets,
+    externalAlert,
     onTelemetry,
     onLiveFrame,
     onRecordingChange,
@@ -162,7 +179,10 @@ export const GimbalViewport = forwardRef<
     magneticCursor,
     showThirdsGrid,
     showPipRadar,
+    correctionMode,
+    onCorrectionApplied,
     aiTargets,
+    externalAlert,
     onTelemetry,
     onLiveFrame,
   });
@@ -173,7 +193,10 @@ export const GimbalViewport = forwardRef<
     magneticCursor,
     showThirdsGrid,
     showPipRadar,
+    correctionMode,
+    onCorrectionApplied,
     aiTargets,
+    externalAlert,
     onTelemetry,
     onLiveFrame,
   };
@@ -204,6 +227,8 @@ export const GimbalViewport = forwardRef<
     tiltDeg: number;
     memoryCount: number;
     activePoseLabel: string;
+    negativeCount: number;
+    correctionCount: number;
   }>({
     status: "idle",
     zoom: 1,
@@ -212,6 +237,8 @@ export const GimbalViewport = forwardRef<
     tiltDeg: 0,
     memoryCount: 0,
     activePoseLabel: "",
+    negativeCount: 0,
+    correctionCount: 0,
   });
 
   // Helper to get fresh analysis frame buffer from offscreen sensor canvas
@@ -284,6 +311,9 @@ export const GimbalViewport = forwardRef<
     },
     resetMemory: () => {
       trackerRef.current = resetLearnedViews(trackerRef.current);
+    },
+    clearNegatives: () => {
+      trackerRef.current = clearNegativeBank(trackerRef.current);
     },
     addReferencePhotos: async (files: FileList | File[]) => {
       const list = Array.from(files).filter((f) => f.type.startsWith("image/"));
@@ -590,6 +620,9 @@ export const GimbalViewport = forwardRef<
     let lastDraw = 0;
     let lastTelemetryPush = 0;
     let lastTelemetryKey = "";
+    let lastForcedLogPush = 0;
+    let prevMemLen = 0;
+    let learnFlashUntil = 0;
 
     const frameLoop = (now: number) => {
       rafId = requestAnimationFrame(frameLoop);
@@ -610,6 +643,7 @@ export const GimbalViewport = forwardRef<
         showThirdsGrid: curGrid,
         showPipRadar: curPip,
         aiTargets: curAiTargets,
+        externalAlert: curAlert,
         onTelemetry: pushTelemetry,
         onLiveFrame: pushLiveFrame,
       } = propsRef.current;
@@ -713,7 +747,23 @@ export const GimbalViewport = forwardRef<
         dt
       );
 
-      // 4. Render Display Canvas (Full Gimbal Output or Split View)
+      // 4. Compute semantic dynamic bounding box color state (optimal / low-conf / learning / searching / lost / override)
+      const curMemLen = trackerRef.current.memoryBank.length;
+      if (curMemLen > prevMemLen && trackerRef.current.status !== "idle") {
+        learnFlashUntil = now + 1150;
+      }
+      prevMemLen = curMemLen;
+      const boxVisual = resolveTrackingBoxVisualState({
+        status: trackerRef.current.status,
+        confidence: trackerRef.current.confidence,
+        peakMargin: trackerRef.current.peakMargin,
+        recentlyLearned: now < learnFlashUntil,
+        bridgeError: Boolean(curAlert?.bridgeError),
+        userOverride: Boolean(curAlert?.userOverride),
+        pausedByHotkey: Boolean(curAlert?.pausedByF8),
+      });
+
+      // 4b. Render Display Canvas (Full Gimbal Output or Split View)
       const displayCanvas = displayCanvasRef.current;
       if (displayCanvas) {
         const ctx = displayCanvas.getContext("2d");
@@ -725,6 +775,7 @@ export const GimbalViewport = forwardRef<
             sensorCanvas,
             gimbalRef.current,
             trackerRef.current,
+            boxVisual,
             dragRef.current,
             hoverPointerRef.current,
             curMagCursor,
@@ -736,7 +787,7 @@ export const GimbalViewport = forwardRef<
         }
       }
 
-      // 5. Throttled, deduplicated telemetry state push (~6Hz, skipped when unchanged)
+      // 5. Throttled, deduplicated telemetry state push (~6Hz on change, or 2Hz heartbeat while tracking for multi-minute logs)
       if (now - lastTelemetryPush >= 160) {
         lastTelemetryPush = now;
         const g = gimbalRef.current;
@@ -745,9 +796,12 @@ export const GimbalViewport = forwardRef<
           Math.hypot(t.kalman.vx * SENSOR_W, t.kalman.vy * SENSOR_H)
         );
         const memKey = t.memoryBank.map((v) => `${v.id}:${v.matchCount}`).join(",");
-        const nextKey = `${t.status}|${t.label}|${t.activePoseLabel}|${memKey}|${Math.round(t.confidence * 100)}|${t.scaleRatio.toFixed(2)}|${g.zoom.toFixed(2)}|${g.panDeg.toFixed(1)}|${g.tiltDeg.toFixed(1)}|${speedPx}`;
-        if (nextKey !== lastTelemetryKey) {
+        const nextKey = `${t.status}|${boxVisual.code}|${t.label}|${t.activePoseLabel}|${memKey}|${t.negativeBank.length}|${t.correctionCount}|${Math.round(t.confidence * 100)}|${t.scaleRatio.toFixed(2)}|${g.zoom.toFixed(2)}|${g.panDeg.toFixed(1)}|${g.tiltDeg.toFixed(1)}|${speedPx}`;
+        const heartbeatDue =
+          t.status !== "idle" && now - lastForcedLogPush >= 500;
+        if (nextKey !== lastTelemetryKey || heartbeatDue) {
           lastTelemetryKey = nextKey;
+          if (heartbeatDue) lastForcedLogPush = now;
           const snapshot: TelemetrySnapshot = {
             status: t.status,
             label: t.label,
@@ -776,6 +830,8 @@ export const GimbalViewport = forwardRef<
             peakMargin: t.peakMargin,
             scaleRatio: t.scaleRatio,
             depthTrend: t.depthTrend,
+            negativeCount: t.negativeBank.length,
+            correctionCount: t.correctionCount,
           };
           pushTelemetry(snapshot);
           setHudStatus({
@@ -786,6 +842,8 @@ export const GimbalViewport = forwardRef<
             tiltDeg: g.tiltDeg,
             memoryCount: t.memoryBank.length,
             activePoseLabel: t.activePoseLabel,
+            negativeCount: t.negativeBank.length,
+            correctionCount: t.correctionCount,
           });
         }
 
@@ -890,6 +948,22 @@ export const GimbalViewport = forwardRef<
     };
 
     const isClick = dx < 0.015 && dy < 0.015;
+    const isCorrection =
+      (e.shiftKey || propsRef.current.correctionMode) &&
+      trackerRef.current.status !== "idle";
+
+    const commitBox = (box: NormalizedBox, label: string) => {
+      if (isCorrection) {
+        trackerRef.current = applyUserCorrection(trackerRef.current, buf, box);
+        propsRef.current.onCorrectionApplied?.(
+          trackerRef.current.negativeBank.length,
+          trackerRef.current.correctionCount
+        );
+      } else {
+        lockWithPreservedRefs(buf, box, label);
+      }
+    };
+
     let selectedBox: NormalizedBox;
 
     if (isClick) {
@@ -909,12 +983,12 @@ export const GimbalViewport = forwardRef<
             h: near.h * 1.1,
           };
           matchedLabel = near.label;
-          lockWithPreservedRefs(buf, selectedBox, matchedLabel);
+          commitBox(selectedBox, matchedLabel);
           return;
         }
       }
       selectedBox = fitBoxAroundPoint(buf, sp.x, sp.y);
-      lockWithPreservedRefs(buf, selectedBox, matchedLabel);
+      commitBox(selectedBox, matchedLabel);
     } else {
       const p1 = toSensorPoint(Math.min(startX, currX), Math.min(startY, currY));
       const p2 = toSensorPoint(Math.max(startX, currX), Math.max(startY, currY));
@@ -932,7 +1006,7 @@ export const GimbalViewport = forwardRef<
         const near = actors.find((a) => Math.hypot(a.x - cx, a.y - cy) < 0.09);
         if (near) label = near.label;
       }
-      lockWithPreservedRefs(buf, selectedBox, label);
+      commitBox(selectedBox, label);
     }
   };
 
@@ -988,6 +1062,8 @@ export const GimbalViewport = forwardRef<
       data-tilt-deg={hudStatus.tiltDeg.toFixed(1)}
       data-confidence={Math.round(hudStatus.confidence * 100)}
       data-memory-count={hudStatus.memoryCount}
+      data-negative-count={hudStatus.negativeCount}
+      data-correction-count={hudStatus.correctionCount}
     >
       {/* Hidden backing video element for webcam, screen/app & local video sources */}
       <video
@@ -1052,12 +1128,18 @@ export const GimbalViewport = forwardRef<
             </span>
           </div>
 
-          <div className="text-xs text-slate-300 font-medium hidden md:block">
-            {hudStatus.status === "idle"
-              ? "Trascina un riquadro o clicca su un soggetto per agganciarlo"
-              : hudStatus.status === "lost" || hudStatus.status === "searching"
-                ? `Ricerca multi-vista (${hudStatus.memoryCount} aspetti) · Anti-deriva attivo`
-                : `Agganciato (${hudStatus.activePoseLabel || "Iniziale"} · ${hudStatus.memoryCount} aspetti)`}
+          <div
+            className={`text-xs font-medium hidden md:block ${
+              correctionMode ? "text-amber-300" : "text-slate-300"
+            }`}
+          >
+            {correctionMode && hudStatus.status !== "idle"
+              ? "Modalità Correzione: clicca o riquadra il VERO soggetto (imparerà dall'errore)"
+              : hudStatus.status === "idle"
+                ? "Trascina un riquadro o clicca su un soggetto per agganciarlo"
+                : hudStatus.status === "lost" || hudStatus.status === "searching"
+                  ? `Ricerca multi-vista (${hudStatus.memoryCount} aspetti · ${hudStatus.negativeCount} impostori bloccati)`
+                  : `Agganciato (${hudStatus.activePoseLabel || "Iniziale"} · ${hudStatus.memoryCount} aspetti · Shift+Click = Correggi)`}
           </div>
         </div>
 
@@ -1339,6 +1421,7 @@ function renderDisplayViewport(
   sensorCanvas: HTMLCanvasElement,
   gimbal: GimbalState,
   tracker: TrackerState,
+  boxVisual: TrackingBoxVisualState,
   drag: DragSelection,
   hoverPointer: { x: number; y: number; inside: boolean },
   magneticCursor: boolean,
@@ -1361,7 +1444,17 @@ function renderDisplayViewport(
 
     // Left half: Wide Sensor with true 16:9 geometry and moving gimbal viewport window
     ctx.drawImage(sensorCanvas, 0, panelY, panelW, panelH);
-    drawWideSensorOverlay(ctx, 0, panelY, panelW, panelH, vpRect, tracker, aiTargets);
+    drawWideSensorOverlay(
+      ctx,
+      0,
+      panelY,
+      panelW,
+      panelH,
+      vpRect,
+      tracker,
+      boxVisual,
+      aiTargets
+    );
     ctx.strokeStyle = "#1E2736";
     ctx.lineWidth = 1;
     ctx.strokeRect(0.5, panelY + 0.5, panelW - 1, panelH - 1);
@@ -1382,6 +1475,7 @@ function renderDisplayViewport(
       gimbal,
       vpRect,
       tracker,
+      boxVisual,
       hoverPointer,
       magneticCursor,
       showThirdsGrid,
@@ -1414,6 +1508,7 @@ function renderDisplayViewport(
       gimbal,
       vpRect,
       tracker,
+      boxVisual,
       hoverPointer,
       magneticCursor,
       showThirdsGrid,
@@ -1443,7 +1538,17 @@ function renderDisplayViewport(
       ctx.textAlign = "left";
 
       ctx.drawImage(sensorCanvas, pipX, pipY, pipW, pipH);
-      drawWideSensorOverlay(ctx, pipX, pipY, pipW, pipH, vpRect, tracker, []);
+      drawWideSensorOverlay(
+        ctx,
+        pipX,
+        pipY,
+        pipW,
+        pipH,
+        vpRect,
+        tracker,
+        boxVisual,
+        []
+      );
       ctx.restore();
     }
   }
@@ -1482,6 +1587,7 @@ function drawGimbalCroppedView(
   gimbal: GimbalState,
   vpRect: { x: number; y: number; w: number; h: number },
   tracker: TrackerState,
+  boxVisual: TrackingBoxVisualState,
   hoverPointer: { x: number; y: number; inside: boolean },
   magneticCursor: boolean,
   showThirdsGrid: boolean,
@@ -1583,14 +1689,9 @@ function drawGimbalCroppedView(
     const tcx = bx + bw * 0.5;
     const tcy = by + bh * 0.5;
 
-    const accent =
-      tracker.status === "locked"
-        ? "#10B981"
-        : tracker.status === "searching"
-          ? "#F59E0B"
-          : "#F43F5E";
+    const accent = boxVisual.strokeHex;
 
-    // Motion trajectory ribbon
+    // Motion trajectory ribbon matching current semantic tracking state
     if (tracker.trail.length > 2) {
       ctx.save();
       ctx.beginPath();
@@ -1605,46 +1706,53 @@ function drawGimbalCroppedView(
         if (i === 0) ctx.moveTo(px, py);
         else ctx.lineTo(px, py);
       }
-      ctx.strokeStyle =
-        tracker.status === "locked"
-          ? "rgba(16, 185, 129, 0.45)"
-          : "rgba(245, 158, 11, 0.45)";
+      ctx.strokeStyle = boxVisual.trailRgba;
       ctx.lineWidth = 2;
       ctx.stroke();
       ctx.restore();
     }
 
-    // Precision ActiveTrack corner L-brackets (DJI / Sony style)
+    // Precision ActiveTrack corner L-brackets with dynamic semantic state colors
     ctx.save();
+    // Subtle translucent interior tint on warnings, learning flashes, searching, or errors
+    if (boxVisual.code !== "optimal") {
+      ctx.fillStyle = boxVisual.fillRgba;
+      ctx.fillRect(bx, by, bw, bh);
+    }
+
     ctx.strokeStyle = accent;
-    ctx.lineWidth = 2.5;
+    ctx.lineWidth = boxVisual.code === "learning" || boxVisual.code === "error" ? 3 : 2.5;
     const corner = Math.min(22, Math.max(10, Math.min(bw, bh) * 0.28));
 
     drawCornerBrackets(ctx, bx, by, bw, bh, corner);
 
-    // Subtle translucent interior border
-    ctx.strokeStyle =
-      tracker.status === "locked"
-        ? "rgba(16, 185, 129, 0.28)"
-        : "rgba(245, 158, 11, 0.28)";
-    ctx.lineWidth = 1;
+    // Interior border (dashed when searching/lost/error so state is unmistakable even peripherally)
+    ctx.strokeStyle = accent;
+    ctx.globalAlpha = boxVisual.dashed ? 0.72 : 0.34;
+    ctx.lineWidth = boxVisual.dashed ? 1.5 : 1;
+    if (boxVisual.dashed) {
+      ctx.setLineDash([6, 4]);
+    }
     ctx.strokeRect(bx, by, bw, bh);
+    ctx.setLineDash([]);
+    ctx.globalAlpha = 1;
 
-    // Target label, recognized aspect pose & confidence tag above box
+    // Target state badge, label, recognized aspect pose, confidence & scale tag above box
     const posePart = tracker.activePoseLabel ? ` · ${tracker.activePoseLabel}` : "";
+    const scalePart = ` · ${tracker.scaleRatio.toFixed(2)}x`;
     const tagText =
       tracker.status === "lost"
-        ? `Ricerca ${tracker.label} (${tracker.memoryBank.length} viste)`
-        : `${tracker.label}${posePart} · ${Math.round(tracker.confidence * 100)}%`;
+        ? `[${boxVisual.shortLabel}] ${tracker.label} (${tracker.memoryBank.length} viste)`
+        : `[${boxVisual.shortLabel}] ${tracker.label}${posePart} · ${Math.round(tracker.confidence * 100)}%${scalePart}`;
     ctx.font = '600 11px "JetBrains Mono", monospace';
     const textW = ctx.measureText(tagText).width;
     const tagY = Math.max(vy + 34, by - 24);
-    ctx.fillStyle = "rgba(9, 12, 17, 0.84)";
-    ctx.fillRect(bx, tagY, textW + 14, 20);
+    ctx.fillStyle = "rgba(9, 12, 17, 0.88)";
+    ctx.fillRect(bx, tagY, textW + 16, 20);
     ctx.fillStyle = accent;
-    ctx.fillRect(bx, tagY, 3, 20);
+    ctx.fillRect(bx, tagY, 4, 20);
     ctx.fillStyle = "#F8FAFC";
-    ctx.fillText(tagText, bx + 8, tagY + 14);
+    ctx.fillText(tagText, bx + 9, tagY + 14);
 
     // Velocity lead arrow from target center
     const velPxX = tracker.kalman.vx * vw * 0.18;
@@ -1718,6 +1826,7 @@ function drawWideSensorOverlay(
   oh: number,
   vpRect: { x: number; y: number; w: number; h: number },
   tracker: TrackerState,
+  boxVisual: TrackingBoxVisualState,
   aiTargets: AiDetectedTarget[]
 ) {
   // Dim outside the active gimbal viewport so the moving camera window is unmistakable
@@ -1742,15 +1851,17 @@ function drawWideSensorOverlay(
   ctx.lineWidth = 2;
   ctx.strokeRect(fx, fy, fw, fh);
 
-  // Tracked target in wide sensor coordinates
+  // Tracked target in wide sensor coordinates (mirrors dynamic semantic state color)
   if (tracker.status !== "idle") {
     const tx = ox + tracker.box.x * ow;
     const ty = oy + tracker.box.y * oh;
     const tw = tracker.box.w * ow;
     const th = tracker.box.h * oh;
-    ctx.strokeStyle = tracker.status === "locked" ? "#10B981" : "#F59E0B";
-    ctx.lineWidth = 1.75;
+    ctx.strokeStyle = boxVisual.strokeHex;
+    ctx.lineWidth = 2;
+    if (boxVisual.dashed) ctx.setLineDash([4, 3]);
     ctx.strokeRect(tx, ty, tw, th);
+    ctx.setLineDash([]);
   }
 
   for (const t of aiTargets) {

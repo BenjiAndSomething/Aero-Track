@@ -394,7 +394,7 @@ function buildStandaloneLocalHtml(): string {
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width,initial-scale=1" />
-<title>AeroTrack Locale v4 — Scala Adattiva, Foto AI &amp; Mouse OS</title>
+<title>AeroTrack Locale v6 — Anti-Errore, Tasti In-Game &amp; Mouse OS</title>
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
   body { background: #090C11; color: #F1F5F9; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; min-height: 100vh; display: flex; flex-direction: column; }
@@ -410,7 +410,7 @@ function buildStandaloneLocalHtml(): string {
   .overlay { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; background: rgba(9,12,17,0.88); text-align: center; padding: 24px; }
   .overlay.hidden { display: none; }
   .overlay h2 { font-size: 16px; font-weight: 600; }
-  .overlay p { font-size: 12px; color: #94A3B8; max-width: 460px; line-height: 1.5; }
+  .overlay p { font-size: 12px; color: #94A3B8; max-width: 480px; line-height: 1.5; }
   .toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 9px 12px; background: #111620; border: 1px solid #1E2736; border-radius: 8px; }
   .btn-row { display: flex; flex-wrap: wrap; gap: 7px; align-items: center; }
   button { font: inherit; font-size: 12px; font-weight: 600; padding: 6px 11px; border-radius: 6px; border: 1px solid #1E2736; background: #0D1118; color: #E2E8F0; cursor: pointer; transition: 0.15s; white-space: nowrap; }
@@ -424,7 +424,7 @@ function buildStandaloneLocalHtml(): string {
   button.emerald:hover:not(:disabled) { background: rgba(16,185,129,0.24); }
   button.danger { background: rgba(244,63,94,0.14); color: #FDA4AF; border-color: rgba(244,63,94,0.4); }
   button.active { background: rgba(245,158,11,0.15); color: #FCD34D; border-color: rgba(245,158,11,0.7); }
-  aside { width: 368px; flex-shrink: 0; background: #111620; border: 1px solid #1E2736; border-radius: 8px; padding: 14px; display: flex; flex-direction: column; gap: 11px; max-height: calc(100vh - 78px); overflow-y: auto; }
+  aside { width: 374px; flex-shrink: 0; background: #111620; border: 1px solid #1E2736; border-radius: 8px; padding: 14px; display: flex; flex-direction: column; gap: 11px; max-height: calc(100vh - 78px); overflow-y: auto; }
   .sec { display: flex; flex-direction: column; gap: 7px; padding-bottom: 10px; border-bottom: 1px solid #1E2736; }
   .sec:last-child { border-bottom: none; padding-bottom: 0; }
   .sec-head { display: flex; justify-content: space-between; align-items: baseline; font-size: 12px; font-weight: 600; color: #CBD5E1; }
@@ -440,21 +440,41 @@ function buildStandaloneLocalHtml(): string {
   .switch-row small { display: block; font-size: 11px; color: #64748B; margin-top: 2px; }
   input[type=checkbox] { width: 18px; height: 18px; accent-color: #10B981; cursor: pointer; }
   .hint { font-size: 11px; color: #94A3B8; line-height: 1.45; }
+  .hk-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; }
+  .hk-item { background: #0D1118; border: 1px solid #1E2736; border-radius: 5px; padding: 5px 7px; font-size: 10.5px; color: #94A3B8; display: flex; align-items: center; gap: 6px; }
+  .hk-key { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-weight: 700; color: #FCD34D; background: #1A2232; border: 1px solid #2A364B; border-radius: 4px; padding: 1px 5px; font-size: 10px; }
   .gallery { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; max-height: 126px; overflow-y: auto; padding-right: 2px; }
   .vcard { position: relative; background: #0B0F17; border: 1px solid #1E2736; border-radius: 5px; padding: 3px; display: flex; flex-direction: column; align-items: center; gap: 3px; }
   .vcard.photo { border-color: rgba(56,189,248,0.55); }
+  .vcard.corr { border-color: rgba(245,158,11,0.7); }
   .vcard.active { border-color: #10B981; }
   .vcard img { width: 100%; aspect-ratio: 1/1; object-fit: cover; border-radius: 3px; display: block; }
   .vcard span { font-size: 9.5px; color: #CBD5E1; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .vcard .del { position: absolute; top: -4px; right: -4px; width: 16px; height: 16px; padding: 0; border-radius: 99px; font-size: 10px; line-height: 14px; background: #0D1118; border: 1px solid #475569; color: #CBD5E1; }
   .vcard .del:hover { color: #FB7185; border-color: #FB7185; }
+  .tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; padding-bottom: 8px; border-bottom: 1px solid #1E2736; }
+  .tab-pane.hidden { display: none; }
+  .legend { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 7px 12px; background: #0D1118; border: 1px solid #1E2736; border-radius: 8px; font-size: 11px; color: #94A3B8; }
+  .legend-item { display: inline-flex; align-items: center; gap: 6px; }
+  .swatch { width: 10px; height: 5px; border-radius: 1px; display: inline-block; }
+  .win-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; }
+  .kpi-card { background: #0D1118; border: 1px solid #1E2736; border-radius: 6px; padding: 7px 9px; display: flex; flex-direction: column; gap: 2px; }
+  .kpi-card small { font-size: 10px; color: #64748B; }
+  .kpi-card strong { font-size: 14px; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; }
+  .chart-box { background: #0D1118; border: 1px solid #1E2736; border-radius: 6px; padding: 6px; }
+  #logChart { width: 100%; height: 96px; display: block; cursor: default; }
+  .ev-list { max-height: 220px; overflow-y: auto; display: flex; flex-direction: column; gap: 5px; }
+  .ev-item { background: #0D1118; border: 1px solid #1E2736; border-left-width: 3px; border-radius: 5px; padding: 6px 8px; font-size: 11px; display: flex; flex-direction: column; gap: 2px; }
+  .ev-top { display: flex; justify-content: space-between; gap: 6px; font-weight: 600; color: #F1F5F9; }
+  .ev-meta { font-size: 10px; color: #64748B; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; }
+  .grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
   @media (max-width: 960px) { main { flex-direction: column; } aside { width: 100%; max-height: none; } }
 </style>
 </head>
 <body>
 <header>
-  <div class="brand">AeroTrack Locale · v4 Scala Adattiva &amp; Foto AI</div>
-  <div id="bridgeStatus" class="badge">Bridge Attivo · Precedenza mano ON</div>
+  <div class="brand">AeroTrack Locale · v6 Anti-Errore &amp; Tasti In-Game</div>
+  <div id="bridgeStatus" class="badge">Bridge Attivo · Tasti In-Game ON</div>
 </header>
 <main>
   <section class="stage">
@@ -462,7 +482,7 @@ function buildStandaloneLocalHtml(): string {
       <canvas id="view" width="1280" height="720"></canvas>
       <div id="overlay" class="overlay">
         <h2>Seleziona la finestra del gioco o lo schermo</h2>
-        <p>Motore v4 con scala adattiva (avvicinamento/allontanamento), memoria intelligente 16 viste senza doppioni, foto riferimento personalizzate e controllo Anti-Wobble.</p>
+        <p>Motore v6 Anti-Salto Impostori: blacklist automatica degli errori, correzione istantanea da dentro il gioco senza Alt-Tab (F9 cursore · F10 centro 3D · Mouse4 · F7 blocca impostore) con apprendimento continuo.</p>
         <div class="btn-row">
           <button id="btnStartOverlay" class="primary">Seleziona Gioco / Schermo</button>
           <button id="btnPhotoOverlay" class="sky">Carica Foto Soggetto</button>
@@ -478,83 +498,170 @@ function buildStandaloneLocalHtml(): string {
         <button id="btnSearchPhotos" class="emerald" disabled>Cerca da Foto</button>
       </div>
       <div class="btn-row">
+        <button id="btnMarkError" class="danger" disabled>Segna Errore (F7)</button>
         <button id="btnResetMem" disabled>Azzera Auto</button>
         <button id="btnUnlock" class="danger" disabled>Sblocca (Esc)</button>
       </div>
     </div>
+    <div class="legend" aria-label="Legenda colori riquadro tracking">
+      <strong style="color:#CBD5E1">Colori riquadro:</strong>
+      <span class="legend-item"><span class="swatch" style="background:#10B981"></span>Ottimale</span>
+      <span class="legend-item"><span class="swatch" style="background:#F59E0B"></span>Bassa conf.</span>
+      <span class="legend-item"><span class="swatch" style="background:#38BDF8"></span>Nuova vista AI</span>
+      <span class="legend-item"><span class="swatch" style="background:#F97316"></span>Ricerca</span>
+      <span class="legend-item"><span class="swatch" style="background:#F43F5E"></span>Perso / Errore</span>
+      <span class="legend-item"><span class="swatch" style="background:#A78BFA"></span>Mano / Pausa F8</span>
+    </div>
   </section>
 
   <aside>
-    <div class="sec">
-      <div class="sec-head">
-        <span>Telemetria v4</span>
-        <span id="statusText" class="mono" style="color:#94A3B8">Pronto</span>
-      </div>
-      <div class="grid2">
-        <div class="metric"><span>Confidenza</span><span id="mConf" class="mono">--%</span></div>
-        <div class="metric"><span>Memoria Aspetti</span><span id="mMem" class="mono">0/16</span></div>
-        <div class="metric"><span>Scala / Distanza</span><span id="mScale" class="mono" style="color:#E2E8F0">1.00x · Stabile</span></div>
-        <div class="metric"><span>Stato Motore</span><span id="mEngage" class="mono" style="color:#94A3B8">FERMO</span></div>
-      </div>
+    <div class="tabs" role="tablist">
+      <button id="tabCtrl" class="active" role="tab" aria-selected="true">Controllo &amp; AI</button>
+      <button id="tabLog" role="tab" aria-selected="false">Log &amp; Grafico</button>
     </div>
 
-    <div class="sec">
-      <div class="sec-head">
-        <span>Memoria Multi-Vista &amp; Foto AI</span>
-        <span id="mDelta" class="mono" style="color:#F59E0B">0.0 / 0.0 px</span>
-      </div>
-      <div id="galleryWrap" class="gallery"></div>
-      <p id="galleryEmpty" class="hint">Salva solo su cambi reali di posa, direzione o distanza (0 doppioni). Carica foto del soggetto (fronte, retro, lato) per aiutare l'AI!</p>
-      <input id="filePhotos" type="file" accept="image/*" multiple style="display:none" />
-    </div>
-
-    <div class="sec">
-      <div class="switch-row">
-        <div>
-          <strong style="color:#F8FAFC">Abilita Input Mouse OS Reale</strong>
-          <small>Cede automaticamente quando muovi tu il mouse · F8 = pausa</small>
+    <div id="paneCtrl" class="tab-pane" style="display:flex;flex-direction:column;gap:11px">
+      <div class="sec">
+        <div class="sec-head">
+          <span>Telemetria v6</span>
+          <span id="statusText" class="mono" style="color:#94A3B8">Pronto</span>
         </div>
-        <input id="chkArmed" type="checkbox" />
+        <div class="grid2">
+          <div class="metric"><span>Confidenza</span><span id="mConf" class="mono">--%</span></div>
+          <div class="metric"><span>Memoria Aspetti</span><span id="mMem" class="mono">0/16</span></div>
+          <div class="metric"><span>Scala / Distanza</span><span id="mScale" class="mono" style="color:#E2E8F0">1.00x · Stabile</span></div>
+          <div class="metric"><span>Impostori Bloccati</span><span id="mNeg" class="mono" style="color:#F59E0B">0/12 · 0 corr.</span></div>
+        </div>
+      </div>
+
+      <div class="sec">
+        <div class="sec-head">
+          <span>Correzione In-Game (Senza Alt-Tab)</span>
+          <button id="btnClearNeg" style="padding:2px 7px;font-size:10px" disabled>Azzera Errori</button>
+        </div>
+        <div class="hk-grid">
+          <div class="hk-item"><span class="hk-key">F9</span><span>Correggi su cursore</span></div>
+          <div class="hk-item"><span class="hk-key">F10</span><span>Correggi centro 3D</span></div>
+          <div class="hk-item"><span class="hk-key">Mouse4</span><span>Correggi auto</span></div>
+          <div class="hk-item"><span class="hk-key">F7</span><span>Blocca impostore</span></div>
+        </div>
+        <p class="hint">Ogni correzione memorizza l&apos;oggetto sbagliato nella blacklist impostori, ripulisce le viste sbagliate e salva il vero soggetto. Funziona anche <strong style="color:#E2E8F0">Shift+Click</strong> sul video.</p>
+        <div class="switch-row">
+          <span>Usa tasto laterale Mouse4</span>
+          <input id="chkMouse4" type="checkbox" checked />
+        </div>
+        <div class="switch-row">
+          <span>Beep audio di conferma in gioco</span>
+          <input id="chkBeep" type="checkbox" checked />
+        </div>
+      </div>
+
+      <div class="sec">
+        <div class="sec-head">
+          <span>Memoria Multi-Vista &amp; Foto AI</span>
+          <span id="mDelta" class="mono" style="color:#F59E0B">0.0 / 0.0 px</span>
+        </div>
+        <div id="galleryWrap" class="gallery"></div>
+        <p id="galleryEmpty" class="hint">Salva solo su cambi reali di posa, direzione o distanza (0 doppioni). Carica foto del soggetto o correggi in gioco per insegnare all&apos;AI.</p>
+        <input id="filePhotos" type="file" accept="image/*" multiple style="display:none" />
+      </div>
+
+      <div class="sec">
+        <div class="switch-row">
+          <div>
+            <strong style="color:#F8FAFC">Abilita Input Mouse OS Reale</strong>
+            <small>Stato motore: <span id="mEngage" class="mono">FERMO</span> · F8 = pausa</small>
+          </div>
+          <input id="chkArmed" type="checkbox" />
+        </div>
+      </div>
+
+      <div class="sec">
+        <div class="sec-head"><span>Modalità Controllo Gioco</span></div>
+        <div class="grid2">
+          <button id="modeRel" class="active">Camera 3D (Relativo)</button>
+          <button id="modeAbs">Cursore 2D (Assoluto)</button>
+        </div>
+        <p id="modeDesc" class="hint">Inseguimento morbido con freno predittivo PD (SendInput) e compensazione ritardo.</p>
+      </div>
+
+      <div class="sec">
+        <div class="field">
+          <div class="field-row"><span>Soglia Movimento Soggetto</span><span id="vMinM" class="mono">5 px</span></div>
+          <input id="rMinM" type="range" min="1" max="24" step="1" value="5" />
+        </div>
+        <div class="field">
+          <div class="field-row"><span>Zona Calma Centro (Isteresi)</span><span id="vDead" class="mono">16 px</span></div>
+          <input id="rDead" type="range" min="4" max="60" step="2" value="16" />
+        </div>
+        <div class="field">
+          <div class="field-row"><span>Freno Anti-Wobble (PD)</span><span id="vAntiW" class="mono">65%</span></div>
+          <input id="rAntiW" type="range" min="0" max="1" step="0.05" value="0.65" />
+        </div>
+        <div class="field">
+          <div class="field-row"><span>Sensibilità Gimbal</span><span id="vSens" class="mono">0.65x</span></div>
+          <input id="rSens" type="range" min="0.15" max="2.0" step="0.05" value="0.65" />
+        </div>
+        <div class="field">
+          <div class="field-row"><span>Morbidezza Traiettoria (One-Euro)</span><span id="vSmooth" class="mono">45%</span></div>
+          <input id="rSmooth" type="range" min="0" max="0.85" step="0.05" value="0.45" />
+        </div>
+        <div class="field">
+          <div class="field-row"><span>Velocità Max per Frame</span><span id="vMaxS" class="mono">22 px</span></div>
+          <input id="rMaxS" type="range" min="6" max="50" step="2" value="22" />
+        </div>
+        <div class="switch-row">
+          <span>Inverti Asse Y</span>
+          <input id="chkInvY" type="checkbox" />
+        </div>
       </div>
     </div>
 
-    <div class="sec">
-      <div class="sec-head"><span>Modalità Controllo Gioco</span></div>
+    <div id="paneLog" class="tab-pane hidden" style="display:none;flex-direction:column;gap:10px">
+      <div class="sec">
+        <div class="sec-head">
+          <span>Finestra Analisi</span>
+          <span id="logDur" class="mono" style="color:#94A3B8">00:00 · 0 camp.</span>
+        </div>
+        <div class="win-row">
+          <button class="win-btn" data-w="1">1 min</button>
+          <button class="win-btn active" data-w="5">5 min</button>
+          <button class="win-btn" data-w="15">15 min</button>
+          <button class="win-btn" data-w="0">Tutto</button>
+        </div>
+      </div>
       <div class="grid2">
-        <button id="modeRel" class="active">Camera 3D (Relativo)</button>
-        <button id="modeAbs">Cursore 2D (Assoluto)</button>
+        <div class="kpi-card"><small>Tempo Agganciato</small><strong id="kLock" style="color:#10B981">--</strong><small id="kLockSub">Ottimale 0%</small></div>
+        <div class="kpi-card"><small>Confidenza Media</small><strong id="kConf">--%</strong><small id="kConfSub">Min 0% · Max 0%</small></div>
+        <div class="kpi-card"><small>Scala Soggetto</small><strong id="kScale" style="color:#38BDF8">1.00x</strong><small id="kScaleSub">1.00x – 1.00x</small></div>
+        <div class="kpi-card"><small>Errori &amp; Viste AI</small><strong id="kErr" style="color:#F59E0B">0</strong><small id="kErrSub">0 err · 0 viste</small></div>
       </div>
-      <p id="modeDesc" class="hint">Inseguimento morbido con freno predittivo PD (SendInput) e compensazione ritardo.</p>
-    </div>
-
-    <div class="sec">
-      <div class="field">
-        <div class="field-row"><span>Soglia Movimento Soggetto</span><span id="vMinM" class="mono">5 px</span></div>
-        <input id="rMinM" type="range" min="1" max="24" step="1" value="5" />
+      <div class="sec">
+        <div class="sec-head">
+          <span>Grafico Confidenza / Scala / Stati</span>
+          <span class="mono" style="font-size:10px;color:#38BDF8">Verde=Conf · Blu=Scala</span>
+        </div>
+        <div class="chart-box">
+          <canvas id="logChart" width="320" height="96"></canvas>
+        </div>
       </div>
-      <div class="field">
-        <div class="field-row"><span>Zona Calma Centro (Isteresi)</span><span id="vDead" class="mono">16 px</span></div>
-        <input id="rDead" type="range" min="4" max="60" step="2" value="16" />
-      </div>
-      <div class="field">
-        <div class="field-row"><span>Freno Anti-Wobble (PD)</span><span id="vAntiW" class="mono">65%</span></div>
-        <input id="rAntiW" type="range" min="0" max="1" step="0.05" value="0.65" />
-      </div>
-      <div class="field">
-        <div class="field-row"><span>Sensibilità Gimbal</span><span id="vSens" class="mono">0.65x</span></div>
-        <input id="rSens" type="range" min="0.15" max="2.0" step="0.05" value="0.65" />
-      </div>
-      <div class="field">
-        <div class="field-row"><span>Morbidezza Traiettoria (One-Euro)</span><span id="vSmooth" class="mono">45%</span></div>
-        <input id="rSmooth" type="range" min="0" max="0.85" step="0.05" value="0.45" />
-      </div>
-      <div class="field">
-        <div class="field-row"><span>Velocità Max per Frame</span><span id="vMaxS" class="mono">22 px</span></div>
-        <input id="rMaxS" type="range" min="6" max="50" step="2" value="22" />
-      </div>
-      <div class="switch-row">
-        <span>Inverti Asse Y</span>
-        <input id="chkInvY" type="checkbox" />
+      <div class="sec">
+        <div class="sec-head">
+          <span id="logEvHead">Registro Metadati (0)</span>
+          <div class="btn-row" style="gap:4px">
+            <button class="flt-btn active" data-f="all" style="padding:2px 6px;font-size:10px">Tutti</button>
+            <button class="flt-btn" data-f="learning" style="padding:2px 6px;font-size:10px">Viste</button>
+            <button class="flt-btn" data-f="error" style="padding:2px 6px;font-size:10px">Errori</button>
+          </div>
+        </div>
+        <div id="logEvList" class="ev-list">
+          <p class="hint" style="text-align:center;padding:12px 0">Nessun evento registrato.</p>
+        </div>
+        <div class="grid3" style="margin-top:4px">
+          <button id="btnExpCsv" class="emerald">CSV</button>
+          <button id="btnExpJson" class="sky">JSON</button>
+          <button id="btnClearLog">Azzera</button>
+        </div>
       </div>
     </div>
   </aside>
@@ -562,7 +669,7 @@ function buildStandaloneLocalHtml(): string {
 <video id="vid" playsinline muted style="display:none"></video>
 <script>
 (() => {
-  const SW = 1280, SH = 720, AW = 300, AH = 168, P = 10, PLEN = P * P, BINS = 24, CTX_N = 8, CTX_LEN = 64, MAX_BANK = 16;
+  const SW = 1280, SH = 720, AW = 300, AH = 168, P = 10, PLEN = P * P, BINS = 24, CTX_N = 8, CTX_LEN = 64, MAX_BANK = 16, MAX_NEG = 12;
   const view = document.getElementById("view");
   const ctx = view.getContext("2d");
   const vid = document.getElementById("vid");
@@ -585,15 +692,134 @@ function buildStandaloneLocalHtml(): string {
     for (let i = 0; i < PLEN; i++) W[i] /= s;
   }
 
-  const cfg = { armed: false, mode: "relative_fps", sens: 0.65, smooth: 0.45, dead: 16, minM: 5, antiW: 0.65, maxStep: 22, minC: 0.58, invY: false };
+  const cfg = { armed: false, mode: "relative_fps", sens: 0.65, smooth: 0.45, dead: 16, minM: 5, antiW: 0.65, maxStep: 22, minC: 0.58, invY: false, useMouse4: true, beep: true };
   let stream = null, contentRect = { x: 0, y: 0, w: 1, h: 1 };
   let drag = { active: false, x0: 0, y0: 0, x1: 0, y1: 0 };
   let userPhotos = []; // Persisted user-uploaded reference photos across locks/unlocks
   let tr = makeIdleTracker();
   let ctl = { init: false, fx: 0.5, fy: 0.5, fvx: 0, fvy: 0, engaged: false, ax: 0.5, ay: 0.5, pendX: 0, pendY: 0, prevEX: 0, prevEY: 0, prevDx: 0, prevDy: 0 };
   let lastCmd = { active: false, engaged: false, nx: 0.5, ny: 0.5, dx: 0, dy: 0 };
-  let inFlight = false, pausedF8 = false, userHandOverride = false;
-  let photoSeq = 0;
+  let inFlight = false, pausedF8 = false, userHandOverride = false, bridgeErr = false;
+  let photoSeq = 0, learnFlashUntil = 0, hudToast = { text: "", until: 0 };
+  let logWinMin = 5, logFilter = "all";
+  let sess = { start: Date.now(), samples: [], events: [], lastSample: 0, prevStatus: "idle", prevCode: "idle", prevBankLen: 0 };
+  const STATE_HEX = { idle: "#64748B", optimal: "#10B981", warning: "#F59E0B", learning: "#38BDF8", searching: "#F97316", error: "#F43F5E", override: "#A78BFA" };
+
+  function fmtElapsed(sec) {
+    const s = Math.max(0, Math.floor(sec)), m = Math.floor(s / 60), r = s % 60;
+    return String(m).padStart(2, "0") + ":" + String(r).padStart(2, "0");
+  }
+  function resolveBoxVisual(now) {
+    if (tr.status === "idle") return { code: "idle", tag: "PRONTO", hex: "#64748B", fill: "rgba(100,116,139,0.1)", trail: "rgba(100,116,139,0.3)", dashed: false };
+    if (bridgeErr) return { code: "error", tag: "ERRORE BRIDGE", hex: "#F43F5E", fill: "rgba(244,63,94,0.16)", trail: "rgba(244,63,94,0.45)", dashed: true };
+    if (tr.status === "lost") return { code: "error", tag: "PERSO / RE-ID", hex: "#F43F5E", fill: "rgba(244,63,94,0.15)", trail: "rgba(244,63,94,0.45)", dashed: true };
+    if (pausedF8 || userHandOverride) return { code: "override", tag: pausedF8 ? "PAUSA F8" : "MANO UTENTE", hex: "#A78BFA", fill: "rgba(167,139,250,0.14)", trail: "rgba(167,139,250,0.45)", dashed: false };
+    if (tr.status === "searching") return { code: "searching", tag: "RICERCA", hex: "#F97316", fill: "rgba(249,115,22,0.14)", trail: "rgba(249,115,22,0.45)", dashed: true };
+    if (now < learnFlashUntil) return { code: "learning", tag: "NUOVA VISTA", hex: "#38BDF8", fill: "rgba(56,189,248,0.16)", trail: "rgba(56,189,248,0.55)", dashed: false };
+    if (tr.conf < 0.76) return { code: "warning", tag: "CONF. BASSA", hex: "#F59E0B", fill: "rgba(245,158,11,0.14)", trail: "rgba(245,158,11,0.48)", dashed: false };
+    return { code: "optimal", tag: lastCmd.engaged ? "OTTIMALE · INSEGUE" : "OTTIMALE", hex: "#10B981", fill: "rgba(16,185,129,0.08)", trail: "rgba(16,185,129,0.48)", dashed: false };
+  }
+  function pushLogEvent(kind, code, title, detail) {
+    const ts = Date.now(), el = (ts - sess.start) / 1000;
+    sess.events.push({ ts, el: Number(el.toFixed(1)), time: fmtElapsed(el), kind, code, title, detail, conf: Math.round(tr.conf * 100), scale: tr.scaleRatio, mem: tr.bank.length, x: Number(tr.cx.toFixed(3)), y: Number(tr.cy.toFixed(3)) });
+    if (sess.events.length > 400) sess.events.shift();
+  }
+  function stepSessionLog(now, vis) {
+    const ts = Date.now(), el = (ts - sess.start) / 1000;
+    if (tr.bank.length > sess.prevBankLen) {
+      learnFlashUntil = now + 1150;
+      const nv = tr.bank[tr.bank.length - 1];
+      pushLogEvent("learning", "learning", nv && nv.isPhoto ? "Foto Riferimento Caricata" : "Nuova Vista AI Memorizzata", (nv ? nv.label : "Vista") + " · scala " + tr.scaleRatio.toFixed(2) + "x · mem " + tr.bank.length + "/" + MAX_BANK);
+    }
+    sess.prevBankLen = tr.bank.length;
+    if (tr.status !== sess.prevStatus) {
+      if (tr.status === "locked") pushLogEvent("state", vis.code === "warning" ? "warning" : "optimal", sess.prevStatus === "lost" || sess.prevStatus === "searching" ? "Riaggancio Riuscito" : "Soggetto Agganciato", "Conf " + Math.round(tr.conf * 100) + "% · scala " + tr.scaleRatio.toFixed(2) + "x");
+      else if (tr.status === "searching") pushLogEvent("warning", "searching", "Occlusione / Ricerca Predittiva", "Confidenza " + Math.round(tr.conf * 100) + "%");
+      else if (tr.status === "lost") pushLogEvent("error", "error", "Bersaglio Perso — Scansione Re-ID", "Scansione su " + tr.bank.length + " viste in memoria");
+      else if (tr.status === "idle" && sess.prevStatus !== "idle") pushLogEvent("info", "idle", "Tracking Sbloccato", "Sessione messa in attesa");
+    } else if (tr.status === "locked" && vis.code !== sess.prevCode) {
+      if (vis.code === "warning") pushLogEvent("warning", "warning", "Confidenza Ridotta", "Confidenza scesa a " + Math.round(tr.conf * 100) + "%");
+      else if (vis.code === "error") pushLogEvent("error", "error", "Errore Connessione Bridge", "Verificare lo script locale");
+      else if (vis.code === "override") pushLogEvent("info", "override", vis.tag, "Controllo mouse sospeso");
+    }
+    sess.prevStatus = tr.status;
+    sess.prevCode = vis.code;
+    if (tr.status !== "idle" && (sess.samples.length === 0 || ts - sess.lastSample >= 500)) {
+      sess.lastSample = ts;
+      sess.samples.push({ ts, el: Number(el.toFixed(1)), status: tr.status, code: vis.code, conf: tr.conf, scale: tr.scaleRatio, mem: tr.bank.length, x: tr.cx, y: tr.cy });
+      if (sess.samples.length > 3600) sess.samples.shift();
+    }
+  }
+  function getWinItems(arr) {
+    if (!arr.length || logWinMin === 0) return arr;
+    const cutoff = arr[arr.length - 1].ts - logWinMin * 60000;
+    return arr.filter(i => i.ts >= cutoff);
+  }
+  function renderLogPanel() {
+    const sList = getWinItems(sess.samples), eList = getWinItems(sess.events);
+    const dur = sList.length >= 2 ? (sList[sList.length - 1].ts - sList[0].ts) / 1000 : 0;
+    document.getElementById("logDur").textContent = fmtElapsed(dur) + " · " + sList.length + " camp.";
+    let lockN = 0, optN = 0, cSum = 0, cMin = 1, cMax = 0, scSum = 0, scMin = 9, scMax = 0;
+    for (const s of sList) {
+      if (s.status === "locked") lockN++;
+      if (s.code === "optimal" || s.code === "learning") optN++;
+      cSum += s.conf; if (s.conf < cMin) cMin = s.conf; if (s.conf > cMax) cMax = s.conf;
+      scSum += s.scale; if (s.scale < scMin) scMin = s.scale; if (s.scale > scMax) scMax = s.scale;
+    }
+    const n = sList.length;
+    const errN = eList.filter(e => e.kind === "error").length;
+    const warnN = eList.filter(e => e.kind === "warning").length;
+    const lrnN = eList.filter(e => e.kind === "learning").length;
+    document.getElementById("kLock").textContent = n ? Math.round((lockN / n) * 100) + "%" : "--";
+    document.getElementById("kLockSub").textContent = "Ottimale " + (n ? Math.round((optN / n) * 100) : 0) + "%";
+    document.getElementById("kConf").textContent = n ? Math.round((cSum / n) * 100) + "%" : "--%";
+    document.getElementById("kConfSub").textContent = "Min " + (n ? Math.round(cMin * 100) : 0) + "% · Max " + (n ? Math.round(cMax * 100) : 0) + "%";
+    document.getElementById("kScale").textContent = n ? (scSum / n).toFixed(2) + "x" : "1.00x";
+    document.getElementById("kScaleSub").textContent = (n ? scMin.toFixed(2) : "1.00") + "x – " + (n ? scMax.toFixed(2) : "1.00") + "x";
+    document.getElementById("kErr").textContent = String(errN + warnN);
+    document.getElementById("kErrSub").textContent = errN + " err · " + lrnN + " viste";
+
+    const lc = document.getElementById("logChart"), lctx = lc.getContext("2d");
+    const cw = lc.width, ch = lc.height, px = 4, py = 6, bh = 8, iw = cw - px * 2, ih = ch - py * 2 - bh - 4;
+    lctx.fillStyle = "#0D1118"; lctx.fillRect(0, 0, cw, ch);
+    lctx.strokeStyle = "#1E2736"; lctx.lineWidth = 1;
+    lctx.beginPath(); lctx.moveTo(px, py + ih * 0.24); lctx.lineTo(cw - px, py + ih * 0.24); lctx.moveTo(px, py + ih * 0.5); lctx.lineTo(cw - px, py + ih * 0.5); lctx.stroke();
+    if (sList.length >= 2) {
+      const pts = sList.length > 140 ? Array.from({ length: 140 }, (_, i) => sList[Math.floor((i * sList.length) / 140)]) : sList;
+      lctx.strokeStyle = "rgba(56,189,248,0.75)"; lctx.lineWidth = 1.4; lctx.beginPath();
+      pts.forEach((s, i) => { const x = px + (i / (pts.length - 1)) * iw, y = py + ih - clamp((s.scale - 0.4) / 2, 0, 1) * ih; if (i === 0) lctx.moveTo(x, y); else lctx.lineTo(x, y); });
+      lctx.stroke();
+      lctx.strokeStyle = "#10B981"; lctx.lineWidth = 1.9; lctx.beginPath();
+      pts.forEach((s, i) => { const x = px + (i / (pts.length - 1)) * iw, y = py + ih - clamp(s.conf, 0, 1) * ih; if (i === 0) lctx.moveTo(x, y); else lctx.lineTo(x, y); });
+      lctx.stroke();
+      const sw = iw / pts.length;
+      pts.forEach((s, i) => { lctx.fillStyle = STATE_HEX[s.code] || "#64748B"; lctx.fillRect(px + i * sw, ch - bh - 2, Math.max(1.5, sw + 0.5), bh); });
+    } else {
+      lctx.fillStyle = "#64748B"; lctx.font = "11px system-ui, sans-serif"; lctx.textAlign = "center";
+      lctx.fillText("Aggancia un soggetto per avviare il grafico", cw / 2, ch / 2); lctx.textAlign = "left";
+    }
+
+    const flt = eList.slice().reverse().filter(e => logFilter === "all" ? true : logFilter === "error" ? (e.kind === "error" || e.kind === "warning") : e.kind === logFilter);
+    document.getElementById("logEvHead").textContent = "Registro Metadati (" + flt.length + ")";
+    const listEl = document.getElementById("logEvList");
+    listEl.innerHTML = "";
+    if (!flt.length) {
+      listEl.innerHTML = '<p class="hint" style="text-align:center;padding:12px 0">Nessun evento registrato.</p>';
+    } else {
+      flt.slice(0, 60).forEach(ev => {
+        const div = document.createElement("div");
+        div.className = "ev-item";
+        div.style.borderLeftColor = STATE_HEX[ev.code] || "#64748B";
+        div.innerHTML = '<div class="ev-top"><span>' + ev.title + '</span><span class="mono" style="color:#64748B">' + ev.time + '</span></div><div style="color:#94A3B8;font-size:10.5px">' + ev.detail + '</div><div class="ev-meta">Conf ' + ev.conf + '% · Scala ' + ev.scale.toFixed(2) + 'x · Pos ' + Math.round(ev.x * 100) + ',' + Math.round(ev.y * 100) + ' · Mem ' + ev.mem + '/16</div>';
+        listEl.appendChild(div);
+      });
+    }
+  }
+  function dlFile(content, name, mime) {
+    const b = new Blob([content], { type: mime }), u = URL.createObjectURL(b), a = document.createElement("a");
+    a.href = u; a.download = name; document.body.appendChild(a); a.click(); document.body.removeChild(a);
+    setTimeout(() => URL.revokeObjectURL(u), 800);
+  }
 
   function makeIdleTracker() {
     return {
@@ -601,11 +827,13 @@ function buildStandaloneLocalHtml(): string {
       box: { x: 0.45, y: 0.45, w: 0.1, h: 0.1 },
       anchorSize: { w: 0.1, h: 0.1 },
       vx: 0, vy: 0, cx: 0.5, cy: 0.5,
-      conf: 0, scaleRatio: 1, depthTrend: "steady",
+      conf: 0, peakMargin: 0, scaleRatio: 1, depthTrend: "steady",
       lost: 0, step: 0, lastLearnStep: 0, lastLearnPos: null,
       baseHeading: null, activeIdx: 0,
       streak: 0, pending: null,
       bank: userPhotos.slice(0, MAX_BANK),
+      negBank: [],
+      corrCount: 0,
       trail: []
     };
   }
@@ -728,7 +956,24 @@ function buildStandaloneLocalHtml(): string {
     return 0.58 * (fgC ? fgS / fgC : 0.5) + 0.42 * (bgC ? bgS / bgC : 0.5);
   }
 
-  function scoreGallery(cand, bank) {
+  function compareSigs(a, b) {
+    let hSim = 0, zDot = 0, gDot = 0, rgbD = 0;
+    for (let k = 0; k < BINS; k++) {
+      if (a.hist[k] > 0 && b.hist[k] > 0) hSim += Math.sqrt(a.hist[k] * b.hist[k]);
+    }
+    for (let i = 0; i < PLEN; i++) {
+      const w = W[i];
+      zDot += a.lc[i] * b.lc[i] * w;
+      gDot += (a.gx[i] * b.gx[i] + a.gy[i] * b.gy[i]) * w;
+      rgbD += ((Math.abs(a.r[i] - b.r[i]) + Math.abs(a.g[i] - b.g[i]) + Math.abs(a.b[i] - b.b[i])) / 765) * w;
+    }
+    const rgbSim = Math.max(0, 1 - rgbD * 2.25);
+    const zSim = (a.lNorm > 0.015 && b.lNorm > 0.015) ? clamp((zDot / (a.lNorm * b.lNorm) + 1) * 0.5, 0, 1) : rgbSim;
+    const gSim = (a.gNorm > 0.015 && b.gNorm > 0.015) ? clamp((gDot / (a.gNorm * b.gNorm) + 1) * 0.5, 0, 1) : rgbSim;
+    return 0.30 * zSim + 0.25 * rgbSim + 0.32 * hSim + 0.13 * gSim;
+  }
+
+  function scoreGallery(cand, bank, negBank) {
     let best = -1, bestVis = 0, bestH = 0, idH = 0, bestIdx = 0;
     for (let v = 0; v < bank.length; v++) {
       const s = bank[v].sig;
@@ -741,7 +986,7 @@ function buildStandaloneLocalHtml(): string {
       }
       const discH = (dP > 1e-6 && dQ > 1e-6) ? clamp(dNum / Math.sqrt(dP * dQ), 0, 1) : rawH;
       const vHist = 0.52 * rawH + 0.48 * discH;
-      if (v === 0 || bank[v].isAnchor || bank[v].isPhoto) idH = Math.max(idH, vHist);
+      if (v === 0 || bank[v].isAnchor || bank[v].isPhoto || bank[v].isCorrection) idH = Math.max(idH, vHist);
 
       let zDot = 0, gDot = 0, rgbD = 0;
       for (let i = 0; i < PLEN; i++) {
@@ -757,7 +1002,18 @@ function buildStandaloneLocalHtml(): string {
       const comb = 0.27 * zSim + 0.23 * rgbSim + 0.34 * discH + 0.16 * gSim;
       if (comb > best) { best = comb; bestVis = vis; bestH = vHist; bestIdx = v; }
     }
-    return { comb: best, vis: bestVis, bestH, idH, bestIdx };
+    let negSim = 0;
+    if (negBank && negBank.length) {
+      for (let n = 0; n < negBank.length; n++) {
+        const ns = compareSigs(cand, negBank[n]);
+        if (ns > negSim) negSim = ns;
+      }
+      if (negSim > 0.56) {
+        const pen = Math.pow((negSim - 0.56) / 0.44, 1.35) * 0.44;
+        best = Math.max(0, best - pen);
+      }
+    }
+    return { comb: best, vis: bestVis, bestH, idH, bestIdx, negSim };
   }
 
   function makeBoxThumb(box) {
@@ -768,11 +1024,10 @@ function buildStandaloneLocalHtml(): string {
 
   function insertBankView(viewObj) {
     if (tr.bank.length < MAX_BANK) { tr.bank.push(viewObj); renderGallery(); return; }
-    // Smart LRU eviction: never evict Anchor or User Reference Photos if auto views exist
     let evict = -1, minScore = Infinity;
     for (let i = 0; i < tr.bank.length; i++) {
       const b = tr.bank[i];
-      if (b.isAnchor || b.isPhoto) continue;
+      if (b.isAnchor || b.isPhoto || b.isCorrection) continue;
       const sc = b.hits * 1000 + b.step;
       if (sc < minScore) { minScore = sc; evict = i; }
     }
@@ -803,7 +1058,7 @@ function buildStandaloneLocalHtml(): string {
     empty.style.display = list.length ? "none" : "block";
     list.forEach((v, idx) => {
       const card = document.createElement("div");
-      card.className = "vcard" + (v.isPhoto ? " photo" : "") + (tr.status === "locked" && tr.activeIdx === idx ? " active" : "");
+      card.className = "vcard" + (v.isPhoto ? " photo" : v.isCorrection ? " corr" : "") + (tr.status === "locked" && tr.activeIdx === idx ? " active" : "");
       if (v.thumb) {
         const im = document.createElement("img");
         im.src = v.thumb; im.alt = v.label;
@@ -826,10 +1081,109 @@ function buildStandaloneLocalHtml(): string {
       wrap.appendChild(card);
     });
     document.getElementById("mMem").textContent = tr.bank.length + "/" + MAX_BANK;
+    document.getElementById("mNeg").textContent = tr.negBank.length + "/" + MAX_NEG + " · " + tr.corrCount + " corr.";
   }
 
   function resetController() {
     ctl = { init: false, fx: 0.5, fy: 0.5, fvx: 0, fvy: 0, engaged: false, ax: 0.5, ay: 0.5, pendX: 0, pendY: 0, prevEX: 0, prevEY: 0, prevDx: 0, prevDy: 0 };
+  }
+
+  function showHudToast(text) {
+    hudToast = { text, until: performance.now() + 2600 };
+  }
+
+  function recordImpostorAndDepoison(imgData) {
+    const wrongSig = extractPatch(imgData, AW, AH, tr.box.x * AW, tr.box.y * AH, tr.box.w * AW, tr.box.h * AH, false);
+    if (!tr.negBank.some(n => compareSigs(n, wrongSig) > 0.90)) {
+      tr.negBank.push(wrongSig);
+      if (tr.negBank.length > MAX_NEG) tr.negBank.shift();
+    }
+    // De-poison ANY view (including a mistakenly clicked anchor) that resembles the rejected impostor
+    tr.bank = tr.bank.filter(v => compareSigs(v.sig, wrongSig) < 0.78);
+  }
+
+  function applyCorrectionBox(box, sourceTag) {
+    if (!stream || vid.readyState < 2) return;
+    drawVideoToAnalysis();
+    const img = aCtx.getImageData(0, 0, AW, AH).data;
+    const w = clamp(box.w, 0.03, 0.65), h = clamp(box.h, 0.03, 0.65);
+    const x = clamp(box.x, 0, 1 - w), y = clamp(box.y, 0, 1 - h);
+    if (tr.status === "idle") {
+      lockBox({ x, y, w, h });
+      showHudToast("Aggancio rapido (" + sourceTag + ")");
+      return;
+    }
+    // Only blacklist old box if user pointed somewhere distinct from current box
+    const oldCx = tr.box.x + tr.box.w / 2, oldCy = tr.box.y + tr.box.h / 2;
+    const newCx = x + w / 2, newCy = y + h / 2;
+    const movedAway = Math.hypot(newCx - oldCx, newCy - oldCy) > Math.max(tr.box.w, tr.box.h) * 0.35;
+    if (movedAway) recordImpostorAndDepoison(img);
+
+    const trueSig = extractPatch(img, AW, AH, x * AW, y * AH, w * AW, h * AH, true);
+    tr.corrCount++;
+    const needsAnchor = !tr.bank.some(b => b.isAnchor);
+    const corrView = {
+      id: "corr-" + Date.now() + "-" + tr.corrCount,
+      label: "Corr. #" + tr.corrCount,
+      isAnchor: needsAnchor, isPhoto: false, isCorrection: true,
+      sig: trueSig, scale: needsAnchor ? 1 : (tr.scaleRatio || 1), heading: null,
+      hits: 4, step: tr.step, thumb: makeBoxThumb({ x, y, w, h })
+    };
+    if (needsAnchor) { tr.bank.unshift(corrView); tr.anchorSize = { w, h }; }
+    else insertBankView(corrView);
+    tr.status = "locked";
+    tr.box = { x, y, w, h };
+    tr.cx = newCx; tr.cy = newCy;
+    tr.vx = 0; tr.vy = 0; tr.conf = 0.99; tr.peakMargin = 0.3;
+    tr.lost = 0; tr.streak = 0; tr.pending = null;
+    tr.trail = [{ x: newCx, y: newCy }];
+    tr.activeIdx = Math.max(0, tr.bank.findIndex(b => b.id === corrView.id));
+    learnFlashUntil = performance.now() + 1400;
+    resetController();
+    pushLogEvent("learning", "learning", "Correzione " + sourceTag + " #" + tr.corrCount, "Impostori bloccati: " + tr.negBank.length + "/" + MAX_NEG + " · vista corretta protetta");
+    showHudToast("CORREZIONE " + sourceTag + " #" + tr.corrCount + " · Impostore bloccato (" + tr.negBank.length + "/" + MAX_NEG + ")");
+    renderGallery();
+    syncButtons();
+  }
+
+  function applyInGamePoint(screenNx, screenNy, sourceTag) {
+    if (!stream || vid.readyState < 2) return;
+    const cr = contentRect;
+    const ax = clamp(cr.x + screenNx * cr.w, 0.04, 0.96);
+    const ay = clamp(cr.y + screenNy * cr.h, 0.04, 0.96);
+    const bw = tr.status !== "idle" ? tr.box.w : 0.09;
+    const bh = tr.status !== "idle" ? tr.box.h : 0.12;
+    applyCorrectionBox({ x: ax - bw / 2, y: ay - bh / 2, w: bw, h: bh }, sourceTag);
+  }
+
+  function blacklistCurrentAndSearch(sourceTag) {
+    if (!stream || vid.readyState < 2 || tr.status === "idle") return;
+    drawVideoToAnalysis();
+    const img = aCtx.getImageData(0, 0, AW, AH).data;
+    recordImpostorAndDepoison(img);
+    tr.status = "lost"; tr.lost = 1.6; tr.streak = 0; tr.pending = null; tr.conf = 0;
+    resetController();
+    pushLogEvent("warning", "searching", "Impostore Bloccato (" + sourceTag + ")", "Blacklist " + tr.negBank.length + "/" + MAX_NEG + " · ricerca del vero soggetto avviata");
+    showHudToast("IMPOSTORE BLOCCATO (" + sourceTag + ") · Ricerca vero soggetto...");
+    renderGallery();
+    syncButtons();
+  }
+
+  function handleBridgeActions(actions) {
+    if (!Array.isArray(actions) || !actions.length) return;
+    for (const act of actions) {
+      if (act.type === "correct_cursor") {
+        applyInGamePoint(act.nx, act.ny, "F9");
+      } else if (act.type === "correct_center") {
+        applyInGamePoint(0.5, 0.5, "F10");
+      } else if (act.type === "correct_mouse4") {
+        if (!cfg.useMouse4) continue;
+        if (cfg.mode === "relative_fps") applyInGamePoint(0.5, 0.5, "Mouse4");
+        else applyInGamePoint(act.nx, act.ny, "Mouse4");
+      } else if (act.type === "blacklist_current") {
+        blacklistCurrentAndSearch("F7");
+      }
+    }
   }
 
   function lockBox(box) {
@@ -839,17 +1193,19 @@ function buildStandaloneLocalHtml(): string {
     const w = clamp(box.w, 0.03, 0.65), h = clamp(box.h, 0.03, 0.65);
     const x = clamp(box.x, 0, 1 - w), y = clamp(box.y, 0, 1 - h);
     const sig = extractPatch(img, AW, AH, x * AW, y * AH, w * AW, h * AH, true);
-    const anchor = { id: "anchor-" + Date.now(), label: "Iniziale", isAnchor: true, isPhoto: false, sig, scale: 1, heading: null, hits: 1, step: 0, thumb: makeBoxThumb({ x, y, w, h }) };
+    const anchor = { id: "anchor-" + Date.now(), label: "Iniziale", isAnchor: true, isPhoto: false, isCorrection: false, sig, scale: 1, heading: null, hits: 1, step: 0, thumb: makeBoxThumb({ x, y, w, h }) };
     tr = {
       status: "locked",
       box: { x, y, w, h },
       anchorSize: { w, h },
       vx: 0, vy: 0, cx: x + w / 2, cy: y + h / 2,
-      conf: 0.99, scaleRatio: 1, depthTrend: "steady",
+      conf: 0.99, peakMargin: 0.3, scaleRatio: 1, depthTrend: "steady",
       lost: 0, step: 0, lastLearnStep: 0, lastLearnPos: { x: x + w / 2, y: y + h / 2 },
       baseHeading: null, activeIdx: 0,
       streak: 0, pending: null,
       bank: [anchor, ...userPhotos.slice(0, MAX_BANK - 1)],
+      negBank: [],
+      corrCount: 0,
       trail: [{ x: x + w / 2, y: y + h / 2 }]
     };
     resetController();
@@ -923,45 +1279,56 @@ function buildStandaloneLocalHtml(): string {
       minX = 0; maxX = Math.max(0, Math.floor(AW - bw)); minY = 0; maxY = Math.max(0, Math.floor(AH - bh));
       step = Math.max(6, Math.round(Math.min(bw, bh) * 0.42));
     } else {
-      const boost = Math.hypot(lastCmd.dx, lastCmd.dy) * 0.75 + (userHandOverride ? 26 : 0);
-      const rx = rec ? AW * 0.36 : Math.max(28, bw * 1.05 + boost);
-      const ry = rec ? AH * 0.36 : Math.max(24, bh * 1.05 + boost);
+      const boost = Math.hypot(lastCmd.dx, lastCmd.dy) * 0.72 + (userHandOverride ? 24 : 0);
+      const rx = rec ? AW * 0.36 : Math.max(24, bw * 0.90 + boost);
+      const ry = rec ? AH * 0.36 : Math.max(20, bh * 0.90 + boost);
       minX = Math.max(0, Math.floor(px - rx)); maxX = Math.min(Math.floor(AW - bw), Math.ceil(px + rx));
       minY = Math.max(0, Math.floor(py - ry)); maxY = Math.min(Math.floor(AH - bh), Math.ceil(py + ry));
       step = rec ? 5 : 3;
     }
 
-    let bestObj = -1, bestM = { comb: 0, vis: 0, bestH: 0, idH: 0, bestIdx: 0 }, bx = clamp(px, 0, AW - bw), by = clamp(py, 0, AH - bh);
+    let bestObj = -1, bestM = { comb: 0, vis: 0, bestH: 0, idH: 0, bestIdx: 0, negSim: 0 }, bx = clamp(px, 0, AW - bw), by = clamp(py, 0, AH - bh);
+    const coarsePeaks = [];
     const diag = Math.max(1, Math.hypot(maxX - minX, maxY - minY));
     for (let sy = minY; sy <= maxY; sy += step) {
       for (let sx = minX; sx <= maxX; sx += step) {
-        const m = scoreGallery(extractPatch(img, AW, AH, sx, sy, bw, bh, false), tr.bank);
+        const m = scoreGallery(extractPatch(img, AW, AH, sx, sy, bw, bh, false), tr.bank, tr.negBank);
         if (m.idH < 0.35 && m.bestH < 0.45) continue;
-        const obj = m.comb - (globalScan ? 0 : (Math.hypot(sx - px, sy - py) / diag) * 0.045);
+        if (m.comb > 0.35) coarsePeaks.push({ x: sx, y: sy, s: m.comb });
+        const obj = m.comb - (globalScan ? 0 : (Math.hypot(sx - px, sy - py) / diag) * 0.12);
         if (obj > bestObj) { bestObj = obj; bestM = m; bx = sx; by = sy; }
       }
+    }
+    const sepD = Math.max(bw, bh) * 0.85;
+    let secondBest = 0;
+    for (let i = 0; i < coarsePeaks.length; i++) {
+      const cp = coarsePeaks[i];
+      if (cp.s > secondBest && Math.hypot(cp.x - bx, cp.y - by) >= sepD) secondBest = cp.s;
     }
     if (bestObj > 0) {
       const fMinX = Math.max(0, Math.floor(bx - step)), fMaxX = Math.min(Math.floor(AW - bw), Math.ceil(bx + step));
       const fMinY = Math.max(0, Math.floor(by - step)), fMaxY = Math.min(Math.floor(AH - bh), Math.ceil(by + step));
       for (let sy = fMinY; sy <= fMaxY; sy++) {
         for (let sx = fMinX; sx <= fMaxX; sx++) {
-          const m = scoreGallery(extractPatch(img, AW, AH, sx, sy, bw, bh, false), tr.bank);
+          const m = scoreGallery(extractPatch(img, AW, AH, sx, sy, bw, bh, false), tr.bank, tr.negBank);
           if (m.idH < 0.35 && m.bestH < 0.45) continue;
-          const obj = m.comb - (globalScan ? 0 : (Math.hypot(sx - px, sy - py) / diag) * 0.025);
+          const obj = m.comb - (globalScan ? 0 : (Math.hypot(sx - px, sy - py) / diag) * 0.06);
           if (obj > bestObj) { bestObj = obj; bestM = m; bx = sx; by = sy; }
         }
       }
     }
     tr.conf = clamp(bestM.comb, 0, 1);
+    tr.peakMargin = Math.max(0, tr.conf - secondBest);
 
-    // Re-acquisition (2-frame confirmation against anchor OR uploaded reference photos)
-    if (rec && tr.conf >= 0.65 && bestM.idH >= 0.52) {
+    const blockedByNeg = bestM.negSim >= 0.76;
+
+    // Strict 3-frame Re-acquisition (requires strong visual structure + identity + NOT an impostor)
+    if (rec && !blockedByNeg && tr.conf >= 0.70 && bestM.idH >= 0.60 && bestM.vis >= 0.62 && bestM.negSim < 0.68) {
       const cBox = { x: clamp(bx / AW, 0, 1 - tr.box.w), y: clamp(by / AH, 0, 1 - tr.box.h), w: tr.box.w, h: tr.box.h };
-      const ok = tr.pending && Math.hypot(cBox.x - tr.pending.x, cBox.y - tr.pending.y) < 0.14;
+      const ok = tr.pending && Math.hypot(cBox.x - tr.pending.x, cBox.y - tr.pending.y) < 0.12;
       tr.streak = ok ? tr.streak + 1 : 1;
       tr.pending = cBox;
-      if (tr.streak >= 2) {
+      if (tr.streak >= 3) {
         tr.status = "locked"; tr.box = cBox; tr.cx = cBox.x + cBox.w / 2; tr.cy = cBox.y + cBox.h / 2;
         tr.vx = 0; tr.vy = 0; tr.lost = 0; tr.streak = 0; tr.pending = null; tr.trail = [{ x: tr.cx, y: tr.cy }];
         tr.activeIdx = bestM.bestIdx;
@@ -971,15 +1338,23 @@ function buildStandaloneLocalHtml(): string {
       return;
     }
 
-    if (!rec && tr.conf >= 0.53 && bestM.idH >= 0.40) {
-      // Adaptive Multi-Scale & Aspect-Ratio Tracking (0.40x..2.40x) with Boundary Context + Ring Contrast
+    // Single-frame teleport / jump guard so passing lookalikes can't steal the box!
+    const jumpDist = Math.hypot(bx - px, by - py);
+    const largeJump = !rec && jumpDist > Math.max(bw, bh) * 1.35;
+    const passLock = !rec && !blockedByNeg &&
+      tr.conf >= (largeJump ? 0.76 : 0.56) &&
+      bestM.idH >= (largeJump ? 0.62 : 0.45) &&
+      bestM.vis >= (largeJump ? 0.66 : 0.44);
+
+    if (passLock) {
+      // Conservative Foreground-Dominant Scale Adaptation (only when lock is high-conf & unambiguous)
       let nextW = tr.box.w, nextH = tr.box.h;
-      if (tr.conf >= 0.58) {
+      if (tr.conf >= 0.74 && tr.peakMargin >= 0.06) {
         const cpx = bx + bw / 2, cpy = by + bh / 2;
         const refSig = (tr.bank[bestM.bestIdx] || tr.bank[0]).sig;
-        const baseScore = 0.30 * bestM.comb + 0.48 * scoreScaleContext(img, bx, by, bw, bh, refSig) + 0.22 * scoreRingContrast(img, bx, by, bw, bh, refSig);
+        const baseScore = 0.36 * bestM.comb + 0.36 * scoreRingContrast(img, bx, by, bw, bh, refSig) + 0.28 * scoreScaleContext(img, bx, by, bw, bh, refSig);
         let bestSc = baseScore, bfw = 1, bfh = 1;
-        const cands = (tr.step % 3 === 0) ? [[0.92, 0.92], [1.08, 1.08], [0.94, 1.0], [1.06, 1.0]] : [[0.92, 0.92], [1.08, 1.08]];
+        const cands = (tr.step % 3 === 0) ? [[0.93, 0.93], [1.07, 1.07], [0.95, 1.0], [1.05, 1.0]] : [[0.93, 0.93], [1.07, 1.07]];
         for (const [fw, fh] of cands) {
           const cw = tr.box.w * fw, ch = tr.box.h * fh;
           const rw = cw / Math.max(0.02, tr.anchorSize.w), rh = ch / Math.max(0.02, tr.anchorSize.h);
@@ -987,19 +1362,19 @@ function buildStandaloneLocalHtml(): string {
           if (rw < 0.40 || rw > 2.40 || rh < 0.40 || rh > 2.40 || asp < 0.65 || asp > 1.55) continue;
           const cbw = cw * AW, cbh = ch * AH, cx0 = cpx - cbw / 2, cy0 = cpy - cbh / 2;
           if (cbw < 6 || cbh < 6 || cx0 < 0 || cy0 < 0 || cx0 + cbw > AW || cy0 + cbh > AH) continue;
-          const sm = scoreGallery(extractPatch(img, AW, AH, cx0, cy0, cbw, cbh, false), tr.bank);
-          const sc = 0.30 * sm.comb + 0.48 * scoreScaleContext(img, cx0, cy0, cbw, cbh, refSig) + 0.22 * scoreRingContrast(img, cx0, cy0, cbw, cbh, refSig);
-          if (sc > bestSc + 0.005) { bestSc = sc; bfw = fw; bfh = fh; }
+          const sm = scoreGallery(extractPatch(img, AW, AH, cx0, cy0, cbw, cbh, false), tr.bank, tr.negBank);
+          const sc = 0.36 * sm.comb + 0.36 * scoreRingContrast(img, cx0, cy0, cbw, cbh, refSig) + 0.28 * scoreScaleContext(img, cx0, cy0, cbw, cbh, refSig);
+          if (sc > bestSc + 0.010) { bestSc = sc; bfw = fw; bfh = fh; }
         }
         if (bfw !== 1 || bfh !== 1) {
           const tw = clamp(tr.box.w * bfw, Math.max(0.024, tr.anchorSize.w * 0.40), Math.min(0.68, tr.anchorSize.w * 2.40));
           const th = clamp(tr.box.h * bfh, Math.max(0.028, tr.anchorSize.h * 0.40), Math.min(0.68, tr.anchorSize.h * 2.40));
-          nextW = tr.box.w + (tw - tr.box.w) * 0.36;
-          nextH = tr.box.h + (th - tr.box.h) * 0.36;
+          nextW = tr.box.w + (tw - tr.box.w) * 0.18;
+          nextH = tr.box.h + (th - tr.box.h) * 0.18;
         }
         const aDelta = (nextW * nextH - tr.box.w * tr.box.h) / Math.max(1e-5, tr.box.w * tr.box.h);
-        if (aDelta > 0.012) tr.depthTrend = "approaching";
-        else if (aDelta < -0.012) tr.depthTrend = "receding";
+        if (aDelta > 0.01) tr.depthTrend = "approaching";
+        else if (aDelta < -0.01) tr.depthTrend = "receding";
         else if (tr.step % 6 === 0) tr.depthTrend = "steady";
       }
 
@@ -1022,17 +1397,17 @@ function buildStandaloneLocalHtml(): string {
       tr.trail.push({ x: ncx, y: ncy });
       if (tr.trail.length > 36) tr.trail.shift();
 
-      // Event-Driven Zero-Duplicate 16-View Learning (NO timer spam when stationary!)
+      // Anti-Poisoning Event-Driven 16-View Learning
       const spd = Math.hypot(tr.vx, tr.vy);
       const currH = spd > 0.045 ? Math.atan2(tr.vy, tr.vx) : null;
       if (tr.baseHeading === null && currH !== null) tr.baseHeading = currH;
       const movedDist = tr.lastLearnPos ? Math.hypot(ncx - tr.lastLearnPos.x, ncy - tr.lastLearnPos.y) : 1;
 
-      if (tr.conf >= 0.62 && bestM.idH >= 0.58 && tr.step - tr.lastLearnStep >= 16) {
-        const headingNovel = currH !== null && movedDist >= 0.022 && tr.bank.every(b => b.heading === null || angDist(b.heading, currH) >= (35 * Math.PI) / 180);
-        const scaleNovel = tr.bank.every(b => Math.abs(tr.scaleRatio - (b.scale || 1)) / Math.max(0.35, b.scale || 1) >= 0.20);
-        const poseNovel = bestM.vis < 0.83 && (spd > 0.025 || movedDist >= 0.015 || bestM.vis < 0.75);
-        const notDuplicate = bestM.vis < 0.88 || scaleNovel;
+      if (tr.conf >= 0.72 && bestM.idH >= 0.64 && tr.peakMargin >= 0.08 && bestM.negSim < 0.60 && tr.step - tr.lastLearnStep >= 22) {
+        const headingNovel = currH !== null && movedDist >= 0.025 && tr.bank.every(b => b.heading === null || angDist(b.heading, currH) >= (38 * Math.PI) / 180);
+        const scaleNovel = tr.bank.every(b => Math.abs(tr.scaleRatio - (b.scale || 1)) / Math.max(0.35, b.scale || 1) >= 0.22);
+        const poseNovel = bestM.vis < 0.82 && (spd > 0.025 || movedDist >= 0.018 || bestM.vis < 0.74);
+        const notDuplicate = bestM.vis < 0.87 || scaleNovel;
 
         if (notDuplicate && (headingNovel || scaleNovel || poseNovel)) {
           const fresh = extractPatch(img, AW, AH, tr.box.x * AW, tr.box.y * AH, tr.box.w * AW, tr.box.h * AH, true);
@@ -1040,7 +1415,7 @@ function buildStandaloneLocalHtml(): string {
           insertBankView({
             id: "auto-" + tr.step,
             label: tag,
-            isAnchor: false, isPhoto: false,
+            isAnchor: false, isPhoto: false, isCorrection: false,
             sig: fresh, scale: tr.scaleRatio, heading: currH,
             hits: 1, step: tr.step,
             thumb: makeBoxThumb(tr.box)
@@ -1149,29 +1524,39 @@ function buildStandaloneLocalHtml(): string {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ active: true, mode: cfg.mode, normX: ctl.fx, normY: ctl.fy, deltaX: dx, deltaY: dy }),
       }).then(r => r.json()).then(d => {
+        bridgeErr = false;
         pausedF8 = Boolean(d.paused);
         userHandOverride = Boolean(d.userOverride);
+        if (d.actions && d.actions.length) handleBridgeActions(d.actions);
         if (userHandOverride) { ctl.pendX = 0; ctl.pendY = 0; ctl.prevDx = 0; ctl.prevDy = 0; ctl.engaged = false; }
         updateBridgeBadge();
-      }).catch(() => {}).finally(() => { inFlight = false; });
+      }).catch(() => { bridgeErr = true; updateBridgeBadge(); }).finally(() => { inFlight = false; });
     }
   }
 
   function updateBridgeBadge() {
     const el = document.getElementById("bridgeStatus");
-    if (pausedF8) { el.textContent = "In pausa (premi F8 per riprendere)"; el.className = "badge paused"; }
-    else if (userHandOverride) { el.textContent = "Mano utente rilevata (pausa 0.4s)"; el.className = "badge hand"; }
-    else { el.textContent = "Bridge Attivo · Precedenza mano ON"; el.className = "badge"; }
+    if (bridgeErr) { el.textContent = "Errore connessione bridge locale"; el.className = "badge"; el.style.color = "#F43F5E"; }
+    else if (pausedF8) { el.textContent = "In pausa (premi F8 per riprendere)"; el.className = "badge paused"; el.style.color = ""; }
+    else if (userHandOverride) { el.textContent = "Mano utente rilevata (pausa 0.4s)"; el.className = "badge hand"; el.style.color = ""; }
+    else { el.textContent = "Bridge Attivo · Tasti In-Game ON (F9/F10/M4/F7)"; el.className = "badge"; el.style.color = ""; }
   }
 
+  // Always poll /ping quickly when streaming so in-game hotkeys (F9/F10/Mouse4/F7/F8) work immediately!
+  let lastPing = 0;
   setInterval(() => {
-    if (!cfg.armed || inFlight) return;
+    const now = performance.now();
+    const interval = stream ? 170 : 1200;
+    if (now - lastPing < interval || inFlight) return;
+    lastPing = now;
     fetch("/ping").then(r => r.json()).then(d => {
+      bridgeErr = false;
       pausedF8 = Boolean(d.paused);
       userHandOverride = Boolean(d.userOverride);
+      if (d.actions && d.actions.length) handleBridgeActions(d.actions);
       updateBridgeBadge();
-    }).catch(() => {});
-  }, 350);
+    }).catch(() => { bridgeErr = true; updateBridgeBadge(); });
+  }, 160);
 
   function drawVideoToAnalysis() {
     aCtx.fillStyle = "#090C11"; aCtx.fillRect(0, 0, AW, AH);
@@ -1182,16 +1567,30 @@ function buildStandaloneLocalHtml(): string {
     aCtx.drawImage(vid, dx, dy, dw, dh);
   }
 
-  let lastT = performance.now(), lastUi = 0;
+  function drawBrackets(x, y, w, h, len) {
+    ctx.beginPath();
+    ctx.moveTo(x, y + len); ctx.lineTo(x, y); ctx.lineTo(x + len, y);
+    ctx.moveTo(x + w - len, y); ctx.lineTo(x + w, y); ctx.lineTo(x + w, y + len);
+    ctx.moveTo(x + w, y + h - len); ctx.lineTo(x + w, y + h); ctx.lineTo(x + w - len, y + h);
+    ctx.moveTo(x + len, y + h); ctx.lineTo(x, y + h); ctx.lineTo(x, y + h - len);
+    ctx.stroke();
+  }
+
+  let lastT = performance.now(), lastUi = 0, lastLogUi = 0, lastIdleDraw = 0;
   function loop(now) {
     requestAnimationFrame(loop);
+    if (!stream && now - lastIdleDraw < 140) return;
+    if (!stream) lastIdleDraw = now;
     const dt = clamp((now - lastT) / 1000, 0.01, 0.05);
     lastT = now;
     ctx.fillStyle = "#090C11"; ctx.fillRect(0, 0, SW, SH);
+    const vis = resolveBoxVisual(now);
     if (stream && vid.readyState >= 2 && vid.videoWidth > 0) {
       drawVideoToAnalysis();
       stepCV(dt);
       sendMouse(dt);
+      const liveVis = resolveBoxVisual(now);
+      stepSessionLog(now, liveVis);
       const cr = contentRect;
       ctx.drawImage(vid, cr.x * SW, cr.y * SH, cr.w * SW, cr.h * SH);
 
@@ -1205,7 +1604,7 @@ function buildStandaloneLocalHtml(): string {
       ctx.moveTo(SW / 2, SH / 2 - 12); ctx.lineTo(SW / 2, SH / 2 + 12); ctx.stroke();
 
       if (tr.trail.length > 1) {
-        ctx.strokeStyle = "rgba(56,189,248,0.65)"; ctx.lineWidth = 2;
+        ctx.strokeStyle = liveVis.trail; ctx.lineWidth = 2;
         ctx.beginPath();
         for (let i = 0; i < tr.trail.length; i++) {
           const tx = tr.trail[i].x * SW, ty = tr.trail[i].y * SH;
@@ -1216,24 +1615,51 @@ function buildStandaloneLocalHtml(): string {
 
       if (tr.status !== "idle") {
         const x = tr.box.x * SW, y = tr.box.y * SH, w = tr.box.w * SW, h = tr.box.h * SH;
-        ctx.strokeStyle = tr.status === "locked" ? "#10B981" : "#F59E0B";
-        ctx.lineWidth = 2.5; ctx.strokeRect(x, y, w, h);
-        ctx.fillStyle = "rgba(9,12,17,0.88)"; ctx.fillRect(x, Math.max(0, y - 22), 210, 20);
-        ctx.fillStyle = "#F8FAFC"; ctx.font = "12px monospace";
-        const tag = tr.status === "locked" ? (lastCmd.engaged ? "INSEGUIMENTO " : "ZONA CALMA ") : "CERCA ";
-        ctx.fillText(tag + Math.round(tr.conf * 100) + "% · " + tr.scaleRatio.toFixed(2) + "x", x + 6, Math.max(14, y - 8));
+        if (liveVis.code !== "optimal") { ctx.fillStyle = liveVis.fill; ctx.fillRect(x, y, w, h); }
+        ctx.strokeStyle = liveVis.hex;
+        ctx.lineWidth = (liveVis.code === "learning" || liveVis.code === "error") ? 3 : 2.5;
+        drawBrackets(x, y, w, h, Math.min(22, Math.max(10, Math.min(w, h) * 0.28)));
+        ctx.save();
+        ctx.strokeStyle = liveVis.hex;
+        ctx.globalAlpha = liveVis.dashed ? 0.72 : 0.34;
+        ctx.lineWidth = liveVis.dashed ? 1.5 : 1;
+        if (liveVis.dashed) ctx.setLineDash([6, 4]);
+        ctx.strokeRect(x, y, w, h);
+        ctx.restore();
+
+        const txt = "[" + liveVis.tag + "] " + Math.round(tr.conf * 100) + "% · " + tr.scaleRatio.toFixed(2) + "x";
+        ctx.font = "600 12px monospace";
+        const tw = ctx.measureText(txt).width + 18;
+        const ty = Math.max(0, y - 24);
+        ctx.fillStyle = "rgba(9,12,17,0.9)"; ctx.fillRect(x, ty, tw, 21);
+        ctx.fillStyle = liveVis.hex; ctx.fillRect(x, ty, 4, 21);
+        ctx.fillStyle = "#F8FAFC"; ctx.fillText(txt, x + 9, ty + 14);
       }
       if (drag.active) {
         const x = Math.min(drag.x0, drag.x1) * SW, y = Math.min(drag.y0, drag.y1) * SH;
         const w = Math.abs(drag.x1 - drag.x0) * SW, h = Math.abs(drag.y1 - drag.y0) * SH;
         ctx.strokeStyle = "#F59E0B"; ctx.lineWidth = 2; ctx.strokeRect(x, y, w, h);
       }
+      if (hudToast.until > now) {
+        ctx.font = "600 13px monospace";
+        const tw = ctx.measureText(hudToast.text).width + 24;
+        const tx = Math.max(12, (SW - tw) / 2);
+        ctx.fillStyle = "rgba(9,12,17,0.92)"; ctx.fillRect(tx, 14, tw, 28);
+        ctx.strokeStyle = "#38BDF8"; ctx.lineWidth = 1.5; ctx.strokeRect(tx, 14, tw, 28);
+        ctx.fillStyle = "#E0F2FE"; ctx.fillText(hudToast.text, tx + 12, 32);
+      }
+    } else {
+      stepSessionLog(now, vis);
     }
     if (now - lastUi > 110) {
       lastUi = now;
-      document.getElementById("statusText").textContent = tr.status === "locked" ? "Agganciato" : tr.status === "searching" ? "Ricerca..." : tr.status === "lost" ? "In attesa rientro" : "Pronto";
+      const curVis = resolveBoxVisual(now);
+      const stEl = document.getElementById("statusText");
+      stEl.textContent = curVis.tag;
+      stEl.style.color = curVis.hex;
       document.getElementById("mConf").textContent = tr.status === "idle" ? "--%" : Math.round(tr.conf * 100) + "%";
       document.getElementById("mMem").textContent = tr.bank.length + "/" + MAX_BANK;
+      document.getElementById("mNeg").textContent = tr.negBank.length + "/" + MAX_NEG + " · " + tr.corrCount + " corr.";
       document.getElementById("mDelta").textContent = lastCmd.dx.toFixed(1) + " / " + lastCmd.dy.toFixed(1) + " px";
 
       const scEl = document.getElementById("mScale");
@@ -1242,19 +1668,25 @@ function buildStandaloneLocalHtml(): string {
       scEl.style.color = tr.depthTrend === "approaching" ? "#10B981" : tr.depthTrend === "receding" ? "#38BDF8" : "#E2E8F0";
 
       const engEl = document.getElementById("mEngage");
-      if (userHandOverride) { engEl.textContent = "MANO UTENTE"; engEl.style.color = "#38BDF8"; }
+      if (userHandOverride) { engEl.textContent = "MANO UTENTE"; engEl.style.color = "#A78BFA"; }
       else if (lastCmd.engaged) { engEl.textContent = "INSEGUIMENTO"; engEl.style.color = "#10B981"; }
       else if (tr.status === "locked") { engEl.textContent = "ZONA CALMA"; engEl.style.color = "#94A3B8"; }
       else { engEl.textContent = "FERMO"; engEl.style.color = "#64748B"; }
+    }
+    if (now - lastLogUi > 600 && !document.getElementById("paneLog").classList.contains("hidden")) {
+      lastLogUi = now;
+      renderLogPanel();
     }
   }
   requestAnimationFrame(loop);
 
   function syncButtons() {
-    const hasAuto = tr.bank.some(b => !b.isAnchor && !b.isPhoto);
+    const hasAuto = tr.bank.some(b => !b.isAnchor && !b.isPhoto && !b.isCorrection);
     document.getElementById("btnStop").disabled = !stream;
     document.getElementById("btnUnlock").disabled = tr.status === "idle";
     document.getElementById("btnSaveView").disabled = tr.status !== "locked";
+    document.getElementById("btnMarkError").disabled = tr.status === "idle";
+    document.getElementById("btnClearNeg").disabled = tr.negBank.length === 0;
     document.getElementById("btnResetMem").disabled = !hasAuto;
     document.getElementById("btnSearchPhotos").disabled = !(stream && userPhotos.length > 0 && tr.status === "idle");
   }
@@ -1284,11 +1716,14 @@ function buildStandaloneLocalHtml(): string {
     const p = normPt(e); drag = { active: true, x0: p.x, y0: p.y, x1: p.x, y1: p.y };
   });
   view.addEventListener("pointermove", e => { if (!drag.active) return; const p = normPt(e); drag.x1 = p.x; drag.y1 = p.y; });
-  view.addEventListener("pointerup", () => {
+  view.addEventListener("pointerup", e => {
     if (!drag.active) return; drag.active = false;
     const w = Math.abs(drag.x1 - drag.x0), h = Math.abs(drag.y1 - drag.y0);
-    if (w > 0.025 && h > 0.025) lockBox({ x: Math.min(drag.x0, drag.x1), y: Math.min(drag.y0, drag.y1), w, h });
-    else lockBox({ x: drag.x0 - 0.04, y: drag.y0 - 0.05, w: 0.08, h: 0.1 });
+    const box = (w > 0.025 && h > 0.025)
+      ? { x: Math.min(drag.x0, drag.x1), y: Math.min(drag.y0, drag.y1), w, h }
+      : { x: drag.x0 - 0.04, y: drag.y0 - 0.05, w: 0.08, h: 0.1 };
+    if (e.shiftKey && tr.status !== "idle") applyCorrectionBox(box, "Shift+Click");
+    else lockBox(box);
   });
 
   document.getElementById("btnStartOverlay").onclick = startShare;
@@ -1303,19 +1738,26 @@ function buildStandaloneLocalHtml(): string {
   document.getElementById("btnShare").onclick = startShare;
   document.getElementById("btnStop").onclick = stopShare;
   document.getElementById("btnUnlock").onclick = () => { tr = makeIdleTracker(); resetController(); renderGallery(); syncButtons(); };
+  document.getElementById("btnMarkError").onclick = () => blacklistCurrentAndSearch("Manuale");
+  document.getElementById("btnClearNeg").onclick = () => { tr.negBank = []; renderGallery(); syncButtons(); showHudToast("Blacklist impostori azzerata"); };
   document.getElementById("btnSaveView").onclick = () => {
     if (tr.status !== "locked" || !stream) return;
     drawVideoToAnalysis();
     const img = aCtx.getImageData(0, 0, AW, AH).data;
     const sig = extractPatch(img, AW, AH, tr.box.x * AW, tr.box.y * AH, tr.box.w * AW, tr.box.h * AH, true);
-    insertBankView({ id: "man-" + Date.now(), label: "Vista #" + (tr.bank.length + 1), isAnchor: false, isPhoto: false, sig, scale: tr.scaleRatio, heading: null, hits: 2, step: tr.step, thumb: makeBoxThumb(tr.box) });
+    insertBankView({ id: "man-" + Date.now(), label: "Vista #" + (tr.bank.length + 1), isAnchor: false, isPhoto: false, isCorrection: false, sig, scale: tr.scaleRatio, heading: null, hits: 2, step: tr.step, thumb: makeBoxThumb(tr.box) });
     syncButtons();
   };
   document.getElementById("btnResetMem").onclick = () => {
-    tr.bank = tr.bank.filter(b => b.isAnchor || b.isPhoto);
+    tr.bank = tr.bank.filter(b => b.isAnchor || b.isPhoto || b.isCorrection);
     renderGallery(); syncButtons();
   };
   document.getElementById("chkArmed").onchange = e => { cfg.armed = e.target.checked; if (!cfg.armed) resetController(); };
+  document.getElementById("chkMouse4").onchange = e => { cfg.useMouse4 = e.target.checked; };
+  document.getElementById("chkBeep").onchange = e => {
+    cfg.beep = e.target.checked;
+    fetch("/config", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ beep: cfg.beep }) }).catch(() => {});
+  };
   document.getElementById("chkInvY").onchange = e => { cfg.invY = e.target.checked; };
   document.getElementById("modeRel").onclick = () => {
     cfg.mode = "relative_fps"; resetController();
@@ -1333,6 +1775,45 @@ function buildStandaloneLocalHtml(): string {
   document.getElementById("rSens").oninput = e => { cfg.sens = Number(e.target.value); document.getElementById("vSens").textContent = cfg.sens.toFixed(2) + "x"; };
   document.getElementById("rSmooth").oninput = e => { cfg.smooth = Number(e.target.value); document.getElementById("vSmooth").textContent = Math.round(cfg.smooth * 100) + "%"; };
   document.getElementById("rMaxS").oninput = e => { cfg.maxStep = Number(e.target.value); document.getElementById("vMaxS").textContent = cfg.maxStep + " px"; };
+  document.getElementById("tabCtrl").onclick = () => {
+    document.getElementById("tabCtrl").className = "active"; document.getElementById("tabLog").className = "";
+    document.getElementById("paneCtrl").style.display = "flex"; document.getElementById("paneCtrl").classList.remove("hidden");
+    document.getElementById("paneLog").style.display = "none"; document.getElementById("paneLog").classList.add("hidden");
+  };
+  document.getElementById("tabLog").onclick = () => {
+    document.getElementById("tabLog").className = "active"; document.getElementById("tabCtrl").className = "";
+    document.getElementById("paneLog").style.display = "flex"; document.getElementById("paneLog").classList.remove("hidden");
+    document.getElementById("paneCtrl").style.display = "none"; document.getElementById("paneCtrl").classList.add("hidden");
+    renderLogPanel();
+  };
+  document.querySelectorAll(".win-btn").forEach(btn => {
+    btn.onclick = () => {
+      logWinMin = Number(btn.getAttribute("data-w"));
+      document.querySelectorAll(".win-btn").forEach(b => b.classList.toggle("active", b === btn));
+      renderLogPanel();
+    };
+  });
+  document.querySelectorAll(".flt-btn").forEach(btn => {
+    btn.onclick = () => {
+      logFilter = btn.getAttribute("data-f");
+      document.querySelectorAll(".flt-btn").forEach(b => b.classList.toggle("active", b === btn));
+      renderLogPanel();
+    };
+  });
+  document.getElementById("btnExpCsv").onclick = () => {
+    const s = getWinItems(sess.samples), e = getWinItems(sess.events);
+    const rows = ["type,timestamp,elapsed_sec,status,box_state,conf_pct,scale,mem,x,y,kind,title,detail"];
+    s.forEach(x => rows.push(["sample", new Date(x.ts).toISOString(), x.el, x.status, x.code, Math.round(x.conf * 100), x.scale.toFixed(2), x.mem, x.x.toFixed(3), x.y.toFixed(3), "", "", ""].join(",")));
+    e.forEach(x => rows.push(["event", new Date(x.ts).toISOString(), x.el, "", x.code, x.conf, x.scale.toFixed(2), x.mem, x.x, x.y, x.kind, '"' + x.title + '"', '"' + x.detail + '"'].join(",")));
+    dlFile(rows.join("\\n"), "aerotrack-local-log.csv", "text/csv;charset=utf-8");
+  };
+  document.getElementById("btnExpJson").onclick = () => {
+    dlFile(JSON.stringify({ exportedAt: new Date().toISOString(), samples: getWinItems(sess.samples), events: getWinItems(sess.events) }, null, 2), "aerotrack-local-log.json", "application/json;charset=utf-8");
+  };
+  document.getElementById("btnClearLog").onclick = () => {
+    sess = { start: Date.now(), samples: [], events: [], lastSample: 0, prevStatus: tr.status, prevCode: "idle", prevBankLen: tr.bank.length };
+    renderLogPanel();
+  };
   window.addEventListener("keydown", e => { if (e.key === "Escape") { tr = makeIdleTracker(); resetController(); renderGallery(); syncButtons(); } });
   renderGallery();
   syncButtons();
@@ -1351,14 +1832,15 @@ export function generateLocalBridgeScript(port = 8765): string {
 
   return `#!/usr/bin/env python3
 """
-AeroTrack Locale v4 — Scala Adattiva, Foto AI & Gimbal Anti-Wobble (http://127.0.0.1:${port})
+AeroTrack Locale v6 — Anti-Errore, Apprendimento Correzioni & Tasti In-Game (http://127.0.0.1:${port})
 Nessuna libreria esterna richiesta su Windows! Usa solo Python 3 standard.
 
-Novità v4:
-    - Scala adattiva continua (0.40x..2.40x) per riconoscere avvicinamento e allontanamento
-    - Memoria 16 viste guidata da eventi reali (zero doppioni a soggetto fermo)
-    - Caricamento foto/immagini del soggetto per aiutare l'AI e cercare direttamente da foto
-    - Anti-Wobble v3 (One-Euro + Soglia Movimento + Freno PD + Precedenza mano WH_MOUSE_LL)
+Tasti rapidi globali direttamente DENTRO il gioco (senza Alt-Tab):
+    - F9     : Correggi subito sul cursore OS + memorizza errore in blacklist impostori
+    - F10    : Correggi subito al centro mirino 3D (giochi FPS/TPS) + memorizza errore
+    - Mouse4 : Correzione istantanea col tasto laterale del mouse (auto 2D/3D)
+    - F7     : Blocca subito il bersaglio sbagliato attuale (impostore) e cerca il vero soggetto
+    - F8     : Pausa / Riprendi controllo mouse OS
 
 Avvio (Windows):
     python aerotrack_local.py
@@ -1380,12 +1862,45 @@ IS_WINDOWS = platform.system() == "Windows"
 LOCAL_HTML = ${htmlJson}.encode("utf-8")
 
 paused_by_hotkey = False
+beep_enabled = True
 user_override_until = 0.0
 USER_OVERRIDE_HOLD_SEC = 0.40
+
+actions_lock = threading.Lock()
+pending_actions = []
+
+
+def push_action(act: dict) -> None:
+    with actions_lock:
+        pending_actions.append(act)
+        if len(pending_actions) > 16:
+            del pending_actions[:-16]
+
+
+def drain_actions() -> list:
+    with actions_lock:
+        if not pending_actions:
+            return []
+        out = list(pending_actions)
+        pending_actions.clear()
+        return out
 
 
 def is_user_override_active() -> bool:
     return time.monotonic() < user_override_until
+
+
+def play_beep(tones):
+    if not IS_WINDOWS or not beep_enabled:
+        return
+    def _run():
+        try:
+            import winsound
+            for freq, dur in tones:
+                winsound.Beep(int(freq), int(dur))
+        except Exception:
+            pass
+    threading.Thread(target=_run, daemon=True).start()
 
 
 if IS_WINDOWS:
@@ -1397,7 +1912,11 @@ if IS_WINDOWS:
         pass
 
     MOUSEEVENTF_MOVE = 0x0001
+    VK_XBUTTON1 = 0x05
+    VK_F7 = 0x76
     VK_F8 = 0x77
+    VK_F9 = 0x78
+    VK_F10 = 0x79
     WH_MOUSE_LL = 14
     WM_MOUSEMOVE = 0x0200
     LLMHF_INJECTED = 0x00000001
@@ -1433,6 +1952,13 @@ if IS_WINDOWS:
     user32.CallNextHookEx.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.wintypes.WPARAM, ctypes.wintypes.LPARAM]
     user32.CallNextHookEx.restype = ctypes.c_longlong if ctypes.sizeof(ctypes.c_void_p) == 8 else ctypes.c_long
 
+    def get_cursor_norm():
+        pt = ctypes.wintypes.POINT()
+        user32.GetCursorPos(ctypes.byref(pt))
+        sw = max(1, user32.GetSystemMetrics(0))
+        sh = max(1, user32.GetSystemMetrics(1))
+        return max(0.0, min(1.0, pt.x / sw)), max(0.0, min(1.0, pt.y / sh))
+
     def start_physical_mouse_monitor():
         """Detects real physical user mouse movement (LLMHF_INJECTED == 0) so AeroTrack yields immediately."""
         last_pt = [None, None]
@@ -1441,7 +1967,6 @@ if IS_WINDOWS:
             global user_override_until
             if nCode >= 0 and wParam == WM_MOUSEMOVE:
                 info = ctypes.cast(lParam, ctypes.POINTER(MSLLHOOKSTRUCT)).contents
-                # Only trigger override for REAL physical mouse hardware (never our own SendInput!)
                 if (info.flags & LLMHF_INJECTED) == 0:
                     px, py = info.pt.x, info.pt.y
                     if last_pt[0] is not None:
@@ -1461,6 +1986,43 @@ if IS_WINDOWS:
             user32.DispatchMessageW(ctypes.byref(msg))
         user32.UnhookWindowsHookEx(hook)
 
+    def start_hotkey_monitor():
+        """Background 40Hz Windows global hotkey listener for direct in-game correction without Alt-Tab."""
+        global paused_by_hotkey
+        keys = [VK_F7, VK_F8, VK_F9, VK_F10, VK_XBUTTON1]
+        prev = {k: False for k in keys}
+        last_fire = {k: 0.0 for k in keys}
+        while True:
+            now = time.monotonic()
+            for vk in keys:
+                down = bool(user32.GetAsyncKeyState(vk) & 0x8000)
+                if down and not prev[vk] and (now - last_fire[vk]) >= 0.24:
+                    last_fire[vk] = now
+                    if vk == VK_F8:
+                        paused_by_hotkey = not paused_by_hotkey
+                        print("[AeroTrack v6] Controllo mouse:", "IN PAUSA (F8)" if paused_by_hotkey else "ATTIVO (F8)")
+                        play_beep([(480, 60)] if paused_by_hotkey else [(760, 60)])
+                    elif vk == VK_F9:
+                        nx, ny = get_cursor_norm()
+                        push_action({"type": "correct_cursor", "nx": round(nx, 4), "ny": round(ny, 4)})
+                        print(f"[AeroTrack v6] Correzione F9 su cursore ({nx:.2f}, {ny:.2f})")
+                        play_beep([(980, 65)])
+                    elif vk == VK_F10:
+                        push_action({"type": "correct_center", "nx": 0.5, "ny": 0.5})
+                        print("[AeroTrack v6] Correzione F10 su centro mirino 3D")
+                        play_beep([(880, 50), (1180, 65)])
+                    elif vk == VK_XBUTTON1:
+                        nx, ny = get_cursor_norm()
+                        push_action({"type": "correct_mouse4", "nx": round(nx, 4), "ny": round(ny, 4)})
+                        print(f"[AeroTrack v6] Correzione Mouse4 ({nx:.2f}, {ny:.2f})")
+                        play_beep([(940, 55)])
+                    elif vk == VK_F7:
+                        push_action({"type": "blacklist_current"})
+                        print("[AeroTrack v6] Impostore bloccato (F7) — avvio Re-ID")
+                        play_beep([(420, 55), (320, 70)])
+                prev[vk] = down
+            time.sleep(0.025)
+
     def move_relative(dx: float, dy: float) -> None:
         ix = int(round(dx))
         iy = int(round(dy))
@@ -1476,9 +2038,6 @@ if IS_WINDOWS:
         x = max(0, min(w - 1, int(round(norm_x * w))))
         y = max(0, min(h - 1, int(round(norm_y * h))))
         user32.SetCursorPos(x, y)
-
-    def poll_f8_pressed() -> bool:
-        return bool(user32.GetAsyncKeyState(VK_F8) & 0x0001)
 else:
     try:
         import pyautogui
@@ -1489,6 +2048,9 @@ else:
         print("Nota: su macOS/Linux installa pyautogui -> pip3 install pyautogui")
 
     def start_physical_mouse_monitor():
+        pass
+
+    def start_hotkey_monitor():
         pass
 
     def move_relative(dx: float, dy: float) -> None:
@@ -1506,9 +2068,6 @@ else:
         x = max(1, min(w - 2, int(round(norm_x * w))))
         y = max(1, min(h - 2, int(round(norm_y * h))))
         pyautogui.moveTo(x, y, _pause=False)
-
-    def poll_f8_pressed() -> bool:
-        return False
 
 
 class BridgeHandler(BaseHTTPRequestHandler):
@@ -1542,11 +2101,6 @@ class BridgeHandler(BaseHTTPRequestHandler):
         self.end_headers()
 
     def do_GET(self):
-        global paused_by_hotkey
-        if poll_f8_pressed():
-            paused_by_hotkey = not paused_by_hotkey
-            print("[AeroTrack Locale] Controllo mouse:", "IN PAUSA (F8)" if paused_by_hotkey else "ATTIVO (F8)")
-
         if self.path == "/" or self.path.startswith("/?"):
             self.send_response(200)
             self.send_header("Content-Type", "text/html; charset=utf-8")
@@ -1562,21 +2116,14 @@ class BridgeHandler(BaseHTTPRequestHandler):
                 "os": platform.system(),
                 "paused": paused_by_hotkey,
                 "userOverride": is_user_override_active(),
+                "actions": drain_actions(),
             })
             return
 
         self._send_json(404, {"ok": False, "error": "not_found"})
 
     def do_POST(self):
-        global paused_by_hotkey
-        if poll_f8_pressed():
-            paused_by_hotkey = not paused_by_hotkey
-            print("[AeroTrack Locale] Controllo mouse:", "IN PAUSA (F8)" if paused_by_hotkey else "ATTIVO (F8)")
-
-        if not self.path.startswith("/aim"):
-            self._send_json(404, {"ok": False, "error": "not_found"})
-            return
-
+        global beep_enabled
         length = int(self.headers.get("Content-Length", "0"))
         if length <= 0 or length > 4096:
             self._send_json(400, {"ok": False, "error": "invalid_length"})
@@ -1587,6 +2134,16 @@ class BridgeHandler(BaseHTTPRequestHandler):
             msg = json.loads(raw.decode("utf-8"))
         except Exception:
             self._send_json(400, {"ok": False, "error": "invalid_json"})
+            return
+
+        if self.path.startswith("/config"):
+            if isinstance(msg, dict) and "beep" in msg:
+                beep_enabled = bool(msg["beep"])
+            self._send_json(200, {"ok": True, "beep": beep_enabled})
+            return
+
+        if not self.path.startswith("/aim"):
+            self._send_json(404, {"ok": False, "error": "not_found"})
             return
 
         hand_override = is_user_override_active()
@@ -1609,6 +2166,7 @@ class BridgeHandler(BaseHTTPRequestHandler):
             "ok": True,
             "paused": paused_by_hotkey,
             "userOverride": hand_override,
+            "actions": drain_actions(),
         })
 
 
@@ -1618,14 +2176,14 @@ class ReusableHTTPServer(ThreadingHTTPServer):
 
 def main():
     if IS_WINDOWS:
-        t = threading.Thread(target=start_physical_mouse_monitor, daemon=True)
-        t.start()
+        threading.Thread(target=start_physical_mouse_monitor, daemon=True).start()
+        threading.Thread(target=start_hotkey_monitor, daemon=True).start()
     url = f"http://{HOST}:{PORT}"
     server = ReusableHTTPServer((HOST, PORT), BridgeHandler)
-    print(f"AeroTrack Locale v4 (Scala Adattiva + Foto AI + Anti-Wobble) attivo su {url}")
+    print(f"AeroTrack Locale v6 (Anti-Errore + Tasti In-Game) attivo su {url}")
     print("Apertura automatica della console nel browser...")
     if IS_WINDOWS:
-        print("Precedenza mano utente attiva (0.40s). Premi F8 per pausa rapida, Ctrl+C per chiudere.\\n")
+        print("Tasti globali in gioco (senza Alt-Tab): F9=Cursore · F10=Centro 3D · Mouse4=Auto · F7=Blocca Impostore · F8=Pausa\\n")
     try:
         threading.Timer(0.6, lambda: webbrowser.open(url)).start()
         server.serve_forever()

@@ -72,6 +72,8 @@ export interface TrackerState {
   kalman: Kalman2D;
   signature: TargetSignature | null;
   memoryBank: AppearanceView[];
+  negativeBank: TargetSignature[];
+  correctionCount: number;
   activeViewId: string | null;
   activePoseLabel: string;
   baseHeadingRad: number | null;
@@ -97,6 +99,7 @@ const SCALE_CTX_PAD = 1.44;
 const PREVIEW_SIZE = 6;
 const HIST_BINS = 24;
 export const MAX_MEMORY_VIEWS = 16;
+export const MAX_NEGATIVE_VIEWS = 12;
 
 // Precompute Gaussian spatial weights so central target pixels dominate over corner background
 const GAUSSIAN_WEIGHTS = (() => {
@@ -158,6 +161,8 @@ export function createIdleTracker(
     kalman: { x: 0.5, y: 0.5, vx: 0, vy: 0 },
     signature: preservedUserRefs[0]?.signature ?? null,
     memoryBank: preservedUserRefs.slice(0, MAX_MEMORY_VIEWS),
+    negativeBank: [],
+    correctionCount: 0,
     activeViewId: null,
     activePoseLabel: "",
     baseHeadingRad: null,
@@ -520,6 +525,8 @@ export function initTrackerOnBox(
     kalman: { x: cx, y: cy, vx: 0, vy: 0 },
     signature,
     memoryBank: [anchorView, ...userRefs],
+    negativeBank: [],
+    correctionCount: 0,
     activeViewId: anchorView.id,
     activePoseLabel: "Iniziale",
     baseHeadingRad: null,
@@ -625,6 +632,124 @@ export function startSearchFromReferences(prev: TrackerState): TrackerState {
     pendingReacquireBox: null,
     lostSeconds: 2,
     label: prev.label || "Soggetto da Foto",
+  };
+}
+
+/**
+ * Direct User Error-Correction & Hard-Negative Impostor Learning (v6):
+ * 1) Records the mistaken box's patch into negativeBank (Blacklist Impostori) so the tracker
+ *    actively rejects that impostor/distractor across all future frames.
+ * 2) Purges any poisoned auto-learned views in memoryBank that resemble the impostor.
+ * 3) Captures the user-corrected true subject as a protected Correzione #N reference view
+ *    (Anchor-level trust) and immediately re-locks smoothly without resetting memory.
+ */
+export function applyUserCorrection(
+  prev: TrackerState,
+  frame: FrameBuffer,
+  rawCorrectedBox: NormalizedBox,
+  recordWrongBoxAsNegative = true
+): TrackerState {
+  const w = clamp(rawCorrectedBox.w, 0.03, 0.65);
+  const h = clamp(rawCorrectedBox.h, 0.03, 0.65);
+  const x = clamp(rawCorrectedBox.x, 0, 1 - w);
+  const y = clamp(rawCorrectedBox.y, 0, 1 - h);
+  const correctedBox: NormalizedBox = { x, y, w, h };
+
+  const nextCx = x + w * 0.5;
+  const nextCy = y + h * 0.5;
+
+  let nextNegativeBank = [...prev.negativeBank];
+  let wrongSig: TargetSignature | null = null;
+
+  if (recordWrongBoxAsNegative && prev.status !== "idle") {
+    const prevCx = prev.box.x + prev.box.w * 0.5;
+    const prevCy = prev.box.y + prev.box.h * 0.5;
+    const dist = Math.hypot(nextCx - prevCx, nextCy - prevCy);
+    const minSep = Math.max(prev.box.w, prev.box.h) * 0.25;
+    if (dist >= minSep) {
+      wrongSig = extractSignature(frame, prev.box);
+      nextNegativeBank.push(wrongSig);
+      if (nextNegativeBank.length > MAX_NEGATIVE_VIEWS) {
+        nextNegativeBank = nextNegativeBank.slice(
+          nextNegativeBank.length - MAX_NEGATIVE_VIEWS
+        );
+      }
+    }
+  }
+
+  // De-poison ANY view (including a mistakenly selected initial anchor) that matches the blacklisted impostor
+  let cleanedBank = prev.memoryBank;
+  if (wrongSig) {
+    cleanedBank = prev.memoryBank.filter((v) => {
+      return compareTwoSignatures(v.signature, wrongSig!) < 0.78;
+    });
+  }
+
+  // Positive reinforcement: save corrected target patch as a protected user-verified view
+  const trueSig = extractSignature(frame, correctedBox);
+  const truePreview = extractPreviewSwatch(frame, correctedBox);
+  const nextCorrectionCount = prev.correctionCount + 1;
+  const poseLabel = `Correzione #${nextCorrectionCount}`;
+  const needsAnchor = !cleanedBank.some((v) => v.isAnchor);
+
+  const correctedView: AppearanceView = {
+    id: `corr-${Date.now()}-${nextCorrectionCount}`,
+    poseLabel,
+    isAnchor: needsAnchor,
+    isUserReference: true,
+    signature: trueSig,
+    headingRad: null,
+    scaleRatio:
+      !needsAnchor && prev.anchorSize.w > 0
+        ? Number(
+            Math.sqrt(
+              (w * h) / Math.max(1e-4, prev.anchorSize.w * prev.anchorSize.h)
+            ).toFixed(2)
+          )
+        : 1,
+    matchCount: 4,
+    learnedAtStep: prev.stepCount,
+    previewRgb: truePreview,
+    previewSize: PREVIEW_SIZE,
+  };
+
+  const nextBank = needsAnchor
+    ? [correctedView, ...cleanedBank].slice(0, MAX_MEMORY_VIEWS)
+    : insertIntoMemoryBank(cleanedBank, correctedView, false);
+
+  return {
+    ...prev,
+    status: "locked",
+    box: correctedBox,
+    anchorSize: needsAnchor ? { w, h } : prev.anchorSize,
+    kalman: { x: nextCx, y: nextCy, vx: 0, vy: 0 },
+    signature: trueSig,
+    memoryBank: nextBank,
+    negativeBank: nextNegativeBank,
+    correctionCount: nextCorrectionCount,
+    activeViewId: correctedView.id,
+    activePoseLabel: correctedView.poseLabel,
+    lastLearnedStep: prev.stepCount,
+    lastLearnedPos: { x: nextCx, y: nextCy },
+    reacquireStreak: 0,
+    pendingReacquireBox: null,
+    confidence: 0.99,
+    peakMargin: 0.35,
+    scaleRatio: correctedView.scaleRatio,
+    depthTrend: "steady",
+    lostSeconds: 0,
+    label: prev.label || "Soggetto corretto",
+    trail: [{ x: nextCx, y: nextCy }],
+  };
+}
+
+/**
+ * Clears all learned Hard-Negative impostor signatures.
+ */
+export function clearNegativeBank(prev: TrackerState): TrackerState {
+  return {
+    ...prev,
+    negativeBank: [],
   };
 }
 
@@ -771,6 +896,7 @@ interface GalleryMatchResult {
   bestVisualSim: number; // Combined ZNCC + RGB + gradient spatial score
   bestHistSim: number;
   anchorHistSim: number;
+  impostorSim: number;
 }
 
 /**
@@ -789,6 +915,7 @@ export function stepTracker(
   dtRaw: number
 ): TrackerState {
   const gallery = prev.memoryBank;
+  const negativeBank = prev.negativeBank;
   if (prev.status === "idle" || gallery.length === 0) {
     return prev;
   }
@@ -849,10 +976,10 @@ export function stepTracker(
     const speedPx = Math.hypot(predVx * frame.width, predVy * frame.height) * dt;
     const radiusX = isRecovering
       ? frame.width * 0.36
-      : Math.max(26, bwPx * 0.95 + speedPx * 2.8);
+      : Math.max(24, bwPx * 0.90 + speedPx * 2.6);
     const radiusY = isRecovering
       ? frame.height * 0.36
-      : Math.max(22, bhPx * 0.95 + speedPx * 2.8);
+      : Math.max(20, bhPx * 0.90 + speedPx * 2.6);
 
     minX = Math.max(0, Math.floor(predX - radiusX));
     maxX = Math.min(Math.floor(frame.width - bwPx), Math.ceil(predX + radiusX));
@@ -870,6 +997,7 @@ export function stepTracker(
     bestVisualSim: 0,
     bestHistSim: 0,
     anchorHistSim: 0,
+    impostorSim: 0,
   };
   let bestX = clamp(predX, 0, frame.width - bwPx);
   let bestY = clamp(predY, 0, frame.height - bhPx);
@@ -878,11 +1006,11 @@ export function stepTracker(
   const coarsePeaks: Array<{ x: number; y: number; score: number }> = [];
   const diagNorm = Math.max(1, Math.hypot(maxX - minX, maxY - minY));
 
-  // 2. Coarse Scan across Multi-View Memory Bank
+  // 2. Coarse Scan across Multi-View Memory Bank + Hard-Negative Blacklist
   for (let sy = minY; sy <= maxY; sy += coarseStep) {
     for (let sx = minX; sx <= maxX; sx += coarseStep) {
       sampleCandidateIntoScratch(frame, sx, sy, bwPx, bhPx, scratch);
-      const match = scoreScratchAgainstGallery(scratch, gallery);
+      const match = scoreScratchAgainstGallery(scratch, gallery, negativeBank);
 
       // Anti-impostor fast filter
       if (match.anchorHistSim < 0.34 && match.bestHistSim < 0.44) {
@@ -891,7 +1019,7 @@ export function stepTracker(
 
       const distPenalty = doGlobalScan
         ? 0
-        : (Math.hypot(sx - predX, sy - predY) / diagNorm) * 0.055;
+        : (Math.hypot(sx - predX, sy - predY) / diagNorm) * 0.095;
       const obj = match.combinedScore - distPenalty;
 
       if (match.combinedScore > 0.35) {
@@ -937,13 +1065,13 @@ export function stepTracker(
     for (let sy = fineMinY; sy <= fineMaxY; sy += 1) {
       for (let sx = fineMinX; sx <= fineMaxX; sx += 1) {
         sampleCandidateIntoScratch(frame, sx, sy, bwPx, bhPx, scratch);
-        const match = scoreScratchAgainstGallery(scratch, gallery);
+        const match = scoreScratchAgainstGallery(scratch, gallery, negativeBank);
         if (match.anchorHistSim < 0.34 && match.bestHistSim < 0.44) {
           continue;
         }
         const distPenalty = doGlobalScan
           ? 0
-          : (Math.hypot(sx - predX, sy - predY) / diagNorm) * 0.035;
+          : (Math.hypot(sx - predX, sy - predY) / diagNorm) * 0.055;
         const obj = match.combinedScore - distPenalty;
         if (obj > bestObjective) {
           bestObjective = obj;
@@ -962,9 +1090,9 @@ export function stepTracker(
     const cScore = bestMatch.combinedScore;
     if (bestX >= 1 && bestX + 1 <= frame.width - bwPx) {
       sampleCandidateIntoScratch(frame, bestX - 1, bestY, bwPx, bhPx, scratch);
-      const lScore = scoreScratchAgainstGallery(scratch, gallery).combinedScore;
+      const lScore = scoreScratchAgainstGallery(scratch, gallery, negativeBank).combinedScore;
       sampleCandidateIntoScratch(frame, bestX + 1, bestY, bwPx, bhPx, scratch);
-      const rScore = scoreScratchAgainstGallery(scratch, gallery).combinedScore;
+      const rScore = scoreScratchAgainstGallery(scratch, gallery, negativeBank).combinedScore;
       const denomX = lScore - 2 * cScore + rScore;
       if (denomX < -1e-4) {
         subX = bestX + clamp((0.5 * (lScore - rScore)) / denomX, -0.5, 0.5);
@@ -972,9 +1100,9 @@ export function stepTracker(
     }
     if (bestY >= 1 && bestY + 1 <= frame.height - bhPx) {
       sampleCandidateIntoScratch(frame, bestX, bestY - 1, bwPx, bhPx, scratch);
-      const uScore = scoreScratchAgainstGallery(scratch, gallery).combinedScore;
+      const uScore = scoreScratchAgainstGallery(scratch, gallery, negativeBank).combinedScore;
       sampleCandidateIntoScratch(frame, bestX, bestY + 1, bwPx, bhPx, scratch);
-      const dScore = scoreScratchAgainstGallery(scratch, gallery).combinedScore;
+      const dScore = scoreScratchAgainstGallery(scratch, gallery, negativeBank).combinedScore;
       const denomY = uScore - 2 * cScore + dScore;
       if (denomY < -1e-4) {
         subY = bestY + clamp((0.5 * (uScore - dScore)) / denomY, -0.5, 0.5);
@@ -985,12 +1113,13 @@ export function stepTracker(
   const confidence = clamp(bestMatch.combinedScore, 0, 1);
   const peakMargin = Math.max(0, confidence - secondBestDistant);
 
-  // 5. Continuous Boundary- & Ring-Contrast Adaptive Multi-Scale Refinement (0.40x..2.40x)
+  // 5. Conservative Foreground-Dominant Adaptive Multi-Scale Refinement (0.40x..2.40x)
+  // Only adapts scale when lock is confident & unambiguous so changing backgrounds never bloat/shrink the box
   let adaptedW = prev.box.w;
   let adaptedH = prev.box.h;
   let depthTrend: DepthTrend = prev.depthTrend;
 
-  if (!isRecovering && confidence >= 0.58) {
+  if (!isRecovering && confidence >= 0.70 && peakMargin >= 0.05) {
     const centerPxX = subX + bwPx * 0.5;
     const centerPxY = subY + bhPx * 0.5;
     const refSig = gallery[bestMatch.bestViewIndex]?.signature ?? gallery[0].signature;
@@ -1000,20 +1129,19 @@ export function stepTracker(
     let bestFactorW = 1.0;
     let bestFactorH = 1.0;
     let bestScaleScore =
-      0.30 * bestMatch.combinedScore + 0.48 * baseCtxScore + 0.22 * baseRingScore;
+      0.36 * bestMatch.combinedScore + 0.34 * baseRingScore + 0.30 * baseCtxScore;
 
-    // Test uniform approaching/receding scales every frame + aspect ratio every 3rd frame
     const scaleCandidates: Array<[number, number]> =
       stepCount % 3 === 0
         ? [
-            [0.92, 0.92],
-            [1.08, 1.08],
-            [0.94, 1.0],
-            [1.06, 1.0],
+            [0.93, 0.93],
+            [1.07, 1.07],
+            [0.95, 1.0],
+            [1.05, 1.0],
           ]
         : [
-            [0.92, 0.92],
-            [1.08, 1.08],
+            [0.93, 0.93],
+            [1.07, 1.07],
           ];
 
     for (const [fw, fh] of scaleCandidates) {
@@ -1049,13 +1177,13 @@ export function stepTracker(
       }
 
       sampleCandidateIntoScratch(frame, cX, cY, cBw, cBh, scratch);
-      const sMatch = scoreScratchAgainstGallery(scratch, gallery);
+      const sMatch = scoreScratchAgainstGallery(scratch, gallery, negativeBank);
       const ctxScore = scoreScaleContext(frame, cX, cY, cBw, cBh, refSig);
       const ringScore = scoreRingContrast(frame, cX, cY, cBw, cBh, refSig);
       const combinedScale =
-        0.30 * sMatch.combinedScore + 0.48 * ctxScore + 0.22 * ringScore;
+        0.36 * sMatch.combinedScore + 0.34 * ringScore + 0.30 * ctxScore;
 
-      if (combinedScale > bestScaleScore + 0.005) {
+      if (combinedScale > bestScaleScore + 0.006) {
         bestScaleScore = combinedScale;
         bestFactorW = fw;
         bestFactorH = fh;
@@ -1073,16 +1201,16 @@ export function stepTracker(
         Math.max(0.028, prev.anchorSize.h * 0.4),
         Math.min(0.68, prev.anchorSize.h * 2.4)
       );
-      adaptedW = prev.box.w + (targetW - prev.box.w) * 0.36;
-      adaptedH = prev.box.h + (targetH - prev.box.h) * 0.36;
+      adaptedW = prev.box.w + (targetW - prev.box.w) * 0.33;
+      adaptedH = prev.box.h + (targetH - prev.box.h) * 0.33;
     }
 
     const areaDelta =
       (adaptedW * adaptedH - prev.box.w * prev.box.h) /
       Math.max(1e-5, prev.box.w * prev.box.h);
-    if (areaDelta > 0.012) {
+    if (areaDelta > 0.01) {
       depthTrend = "approaching";
-    } else if (areaDelta < -0.012) {
+    } else if (areaDelta < -0.01) {
       depthTrend = "receding";
     } else if (stepCount % 6 === 0) {
       depthTrend = "steady";
@@ -1098,17 +1226,23 @@ export function stepTracker(
     ).toFixed(2)
   );
 
-  // 6. Anti-Impostor Identity Gate + 2-Frame Confirmation
+  // 6. Hardened Anti-Impostor Identity Gate + Single-Frame Teleport Guard + Confirmation
+  const jumpDistPx = Math.hypot(subX - predX, subY - predY);
+  const largeJump = !isRecovering && jumpDistPx > Math.max(bwPx, bhPx) * 1.45;
+  const blockedByNegative = bestMatch.impostorSim >= 0.76;
+
   const isNormalPass =
     !isRecovering &&
-    confidence >= 0.54 &&
-    bestMatch.bestHistSim >= 0.48 &&
-    bestMatch.anchorHistSim >= 0.42;
+    !blockedByNegative &&
+    confidence >= (largeJump ? 0.74 : 0.56) &&
+    bestMatch.bestHistSim >= (largeJump ? 0.62 : 0.50) &&
+    bestMatch.anchorHistSim >= (largeJump ? 0.56 : 0.45);
 
   const isStrictReacquirePass =
     isRecovering &&
-    confidence >= 0.65 &&
-    bestMatch.bestHistSim >= 0.6 &&
+    !blockedByNegative &&
+    confidence >= 0.66 &&
+    bestMatch.bestHistSim >= 0.60 &&
     bestMatch.anchorHistSim >= 0.54;
 
   if (isStrictReacquirePass) {
@@ -1241,10 +1375,11 @@ export function stepTracker(
       : 1;
 
     const canLearnNow =
-      confidence >= 0.62 &&
-      bestMatch.anchorHistSim >= 0.58 &&
-      peakMargin >= 0.04 &&
-      stepCount - prev.lastLearnedStep >= 14;
+      confidence >= (peakMargin >= 0.14 ? 0.64 : 0.76) &&
+      bestMatch.anchorHistSim >= 0.62 &&
+      peakMargin >= 0.06 &&
+      bestMatch.impostorSim < 0.68 &&
+      stepCount - prev.lastLearnedStep >= 16;
 
     if (canLearnNow) {
       const headingIsNovel =
@@ -1453,7 +1588,8 @@ function sampleCandidateIntoScratch(
  */
 function scoreScratchAgainstGallery(
   cand: ScratchBuffers,
-  gallery: AppearanceView[]
+  gallery: AppearanceView[],
+  negativeBank: TargetSignature[] = []
 ): GalleryMatchResult {
   let bestCombined = -1;
   let bestIdx = 0;
@@ -1495,7 +1631,7 @@ function scoreScratchAgainstGallery(
         : rawHistSim;
 
     const viewHistSim = 0.55 * rawHistSim + 0.45 * discHistSim;
-    // Both the Anchor (slot 0) AND user-uploaded reference photos act as trusted identity anchors!
+    // Both the Anchor (slot 0) AND user-uploaded/corrected references act as trusted identity anchors!
     if (v === 0 || gallery[v].isUserReference) {
       anchorHistSim = Math.max(anchorHistSim, viewHistSim);
     }
@@ -1519,7 +1655,6 @@ function scoreScratchAgainstGallery(
 
     const rgbSim = Math.max(0, 1 - rgbDiff * 2.25);
 
-    // Handle flat/low-texture targets gracefully when lumaNorm is tiny
     let znccSim: number;
     if (sig.lumaNorm > 0.015 && cand.lumaNorm > 0.015) {
       const corr = znccDot / (sig.lumaNorm * cand.lumaNorm);
@@ -1551,13 +1686,79 @@ function scoreScratchAgainstGallery(
     }
   }
 
+  // 3. Hard-Negative Impostor Suppression (learned from direct user corrections!)
+  let impostorSim = 0;
+  for (let n = 0; n < negativeBank.length; n++) {
+    const neg = negativeBank[n];
+    let nHist = 0;
+    for (let b = 0; b < HIST_BINS; b++) {
+      const p = neg.histogram[b];
+      const q = candHist[b];
+      if (p > 0 && q > 0) nHist += Math.sqrt(p * q);
+    }
+    let nZncc = 0;
+    let nRgb = 0;
+    for (let i = 0; i < PATCH_LEN; i++) {
+      const w = GAUSSIAN_WEIGHTS[i];
+      nZncc += candLC[i] * neg.lumaCentered[i] * w;
+      nRgb +=
+        ((Math.abs(candR[i] - neg.patchR[i]) +
+          Math.abs(candG[i] - neg.patchG[i]) +
+          Math.abs(candB[i] - neg.patchB[i])) /
+          (3 * 255)) *
+        w;
+    }
+    const nRgbSim = Math.max(0, 1 - nRgb * 2.25);
+    const nZSim =
+      neg.lumaNorm > 0.015 && cand.lumaNorm > 0.015
+        ? clamp((nZncc / (neg.lumaNorm * cand.lumaNorm) + 1) * 0.5, 0, 1)
+        : nRgbSim;
+    const nSim = 0.38 * nHist + 0.34 * nRgbSim + 0.28 * nZSim;
+    if (nSim > impostorSim) impostorSim = nSim;
+  }
+
+  // Discriminative margin penalty: if candidate looks like a blacklisted impostor as much as
+  // (or nearly as much as) our positive views, aggressively push down its score!
+  if (impostorSim >= 0.72 && impostorSim >= bestCombined - 0.08) {
+    const penalty = (impostorSim - 0.64) * 1.15;
+    bestCombined = Math.max(0, bestCombined - penalty);
+  }
+
   return {
     combinedScore: bestCombined,
     bestViewIndex: bestIdx,
     bestVisualSim,
     bestHistSim,
     anchorHistSim,
+    impostorSim,
   };
+}
+
+function compareTwoSignatures(a: TargetSignature, b: TargetSignature): number {
+  let histSim = 0;
+  for (let k = 0; k < HIST_BINS; k++) {
+    if (a.histogram[k] > 0 && b.histogram[k] > 0) {
+      histSim += Math.sqrt(a.histogram[k] * b.histogram[k]);
+    }
+  }
+  let rgbDiff = 0;
+  let znccDot = 0;
+  for (let i = 0; i < PATCH_LEN; i++) {
+    const w = GAUSSIAN_WEIGHTS[i];
+    znccDot += a.lumaCentered[i] * b.lumaCentered[i] * w;
+    rgbDiff +=
+      ((Math.abs(a.patchR[i] - b.patchR[i]) +
+        Math.abs(a.patchG[i] - b.patchG[i]) +
+        Math.abs(a.patchB[i] - b.patchB[i])) /
+        (3 * 255)) *
+      w;
+  }
+  const rgbSim = Math.max(0, 1 - rgbDiff * 2.25);
+  const zSim =
+    a.lumaNorm > 0.015 && b.lumaNorm > 0.015
+      ? clamp((znccDot / (a.lumaNorm * b.lumaNorm) + 1) * 0.5, 0, 1)
+      : rgbSim;
+  return 0.4 * histSim + 0.35 * rgbSim + 0.25 * zSim;
 }
 
 /**

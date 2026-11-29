@@ -1,11 +1,19 @@
 import { useRef } from "react";
-import { BookmarkPlus, ImagePlus, RotateCcw, Search, X } from "lucide-react";
+import {
+  BookmarkPlus,
+  Crosshair,
+  ImagePlus,
+  RotateCcw,
+  Search,
+  ShieldAlert,
+  X,
+} from "lucide-react";
 import type {
   FramingPreset,
   GimbalConfig,
   GimbalMode,
 } from "../engine/gimbalPhysics";
-import { MAX_MEMORY_VIEWS } from "../engine/trackerCore";
+import { MAX_MEMORY_VIEWS, MAX_NEGATIVE_VIEWS } from "../engine/trackerCore";
 import type {
   MemorizedViewSummary,
   TelemetrySnapshot,
@@ -21,6 +29,9 @@ interface GimbalControlsPanelProps {
   onToggleThirdsGrid: () => void;
   onMemorizeView: () => void;
   onResetMemory: () => void;
+  correctionMode: boolean;
+  onToggleCorrectionMode: () => void;
+  onClearNegatives: () => void;
   onUploadReferencePhotos: (files: FileList) => void;
   onRemoveReferenceView: (viewId: string) => void;
   onSearchByReferences: () => void;
@@ -65,6 +76,9 @@ export function GimbalControlsPanel({
   onToggleThirdsGrid,
   onMemorizeView,
   onResetMemory,
+  correctionMode,
+  onToggleCorrectionMode,
+  onClearNegatives,
   onUploadReferencePhotos,
   onRemoveReferenceView,
   onSearchByReferences,
@@ -267,6 +281,49 @@ export function GimbalControlsPanel({
               </button>
             </div>
           )}
+
+          {/* Direct Correction & Hard-Negative Error Learning */}
+          <div className="pt-1.5 mt-0.5 border-t border-[#1E2736]/80 flex flex-col gap-1.5">
+            <button
+              type="button"
+              onClick={onToggleCorrectionMode}
+              disabled={telemetry.status === "idle"}
+              aria-pressed={correctionMode}
+              className={`w-full inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold rounded-md border transition-colors whitespace-nowrap disabled:opacity-40 ${
+                correctionMode
+                  ? "bg-rose-500/20 border-rose-400/70 text-rose-200"
+                  : "bg-[#0D1118] hover:bg-[#1A2232] border-[#2A364B] text-slate-200"
+              }`}
+            >
+              <Crosshair className="w-3.5 h-3.5 text-rose-400" />
+              {correctionMode
+                ? "Clicca ora sul VERO soggetto..."
+                : "Correggi Soggetto (Shift+Click)"}
+            </button>
+            <div className="flex items-center justify-between text-[11px] text-slate-400">
+              <span className="inline-flex items-center gap-1">
+                <ShieldAlert className="w-3 h-3 text-amber-400" />
+                Impostori bloccati:{" "}
+                <strong className="font-mono tabular-nums text-slate-200">
+                  {telemetry.negativeCount ?? 0}/{MAX_NEGATIVE_VIEWS}
+                </strong>
+                {(telemetry.correctionCount ?? 0) > 0 && (
+                  <span className="text-emerald-400 font-mono">
+                    · {telemetry.correctionCount} corr.
+                  </span>
+                )}
+              </span>
+              {(telemetry.negativeCount ?? 0) > 0 && (
+                <button
+                  type="button"
+                  onClick={onClearNegatives}
+                  className="text-[11px] text-slate-400 hover:text-slate-200 underline underline-offset-2"
+                >
+                  Azzera
+                </button>
+              )}
+            </div>
+          </div>
         </div>
       </div>
 

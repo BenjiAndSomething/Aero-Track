@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
+  Activity,
   Circle,
   Download,
   Mic,
@@ -36,10 +37,17 @@ import {
 } from "./components/MouseBridgePanel";
 import { AiVisionPanel } from "./components/AiVisionPanel";
 import { VoiceDirectorPanel } from "./components/VoiceDirectorPanel";
+import { TrackingLogPanel } from "./components/TrackingLogPanel";
 import {
   GimbalTelemetryChart,
   type TelemetryPoint,
 } from "./components/GimbalTelemetryChart";
+import {
+  createTrackingSession,
+  ingestTelemetrySnapshot,
+  type LogWindowMinutes,
+  type TrackingSessionState,
+} from "./engine/trackingLog";
 import type {
   AiDetectedTarget,
   InputSource,
@@ -67,6 +75,8 @@ const INITIAL_TELEMETRY: TelemetrySnapshot = {
   peakMargin: 0,
   scaleRatio: 1,
   depthTrend: "steady",
+  negativeCount: 0,
+  correctionCount: 0,
 };
 
 export default function App() {
@@ -82,12 +92,18 @@ export default function App() {
   const [magneticCursor, setMagneticCursor] = useState(true);
   const [showThirdsGrid, setShowThirdsGrid] = useState(true);
   const [showPipRadar, setShowPipRadar] = useState(true);
+  const [correctionMode, setCorrectionMode] = useState(false);
 
   const [telemetry, setTelemetry] =
     useState<TelemetrySnapshot>(INITIAL_TELEMETRY);
   const [telemetryHistory, setTelemetryHistory] = useState<TelemetryPoint[]>(
     () => Array.from({ length: 24 }, () => ({ panDeg: 0, tiltDeg: 0, confidence: 0 }))
   );
+  const [trackingSession, setTrackingSession] = useState<TrackingSessionState>(
+    () => createTrackingSession()
+  );
+  const [logWindowMinutes, setLogWindowMinutes] =
+    useState<LogWindowMinutes>(5);
   const [aiTargets, setAiTargets] = useState<AiDetectedTarget[]>([]);
   const [isRecordingClip, setIsRecordingClip] = useState(false);
   const [lastClip, setLastClip] = useState<{
@@ -121,6 +137,16 @@ export default function App() {
     createInitialMouseControllerState()
   );
   const lastMouseUiPushRef = useRef<number>(0);
+  const alertFlagsRef = useRef({
+    bridgeError: false,
+    userOverride: false,
+    pausedByF8: false,
+  });
+  alertFlagsRef.current = {
+    bridgeError: bridgeState === "error",
+    userOverride: bridgeUserOverride,
+    pausedByF8: bridgePausedByF8,
+  };
 
   // Clean up object URLs on unmount
   useEffect(() => {
@@ -357,6 +383,14 @@ export default function App() {
       ];
       return next.length > 60 ? next.slice(next.length - 60) : next;
     });
+    const flags = alertFlagsRef.current;
+    setTrackingSession((prev) =>
+      ingestTelemetrySnapshot(prev, snapshot, Date.now(), {
+        bridgeError: flags.bridgeError,
+        userOverride: flags.userOverride,
+        pausedByHotkey: flags.pausedByF8,
+      })
+    );
   }, []);
 
   const handleSourceSwitch = (nextSource: InputSource) => {
@@ -510,7 +544,19 @@ export default function App() {
             showThirdsGrid={showThirdsGrid}
             showPipRadar={showPipRadar}
             onTogglePipRadar={() => setShowPipRadar((v) => !v)}
+            correctionMode={correctionMode}
+            onCorrectionApplied={(negCount, corrCount) => {
+              setCorrectionMode(false);
+              showNotice(
+                `Correzione #${corrCount} applicata: soggetto riagganciato e impostore memorizzato (${negCount}/12).`
+              );
+            }}
             aiTargets={aiTargets}
+            externalAlert={{
+              bridgeError: bridgeState === "error",
+              userOverride: bridgeUserOverride,
+              pausedByF8: bridgePausedByF8,
+            }}
             onTelemetry={handleTelemetry}
             onLiveFrame={handleLiveFrame}
             onRecordingChange={setIsRecordingClip}
@@ -523,7 +569,13 @@ export default function App() {
             }}
           />
 
-          <GimbalTelemetryChart history={telemetryHistory} latest={telemetry} />
+          <GimbalTelemetryChart
+            history={telemetryHistory}
+            latest={telemetry}
+            session={trackingSession}
+            windowMinutes={logWindowMinutes}
+            onChangeWindowMinutes={setLogWindowMinutes}
+          />
 
           {/* Compact contextual notification or recorded clip download bar */}
           {(statusNotice || lastClip) && (
@@ -554,7 +606,7 @@ export default function App() {
           <div
             role="tablist"
             aria-label="Sezioni operatore"
-            className="grid grid-cols-4 border-b border-[#1E2736] bg-[#0D1118]"
+            className="grid grid-cols-5 border-b border-[#1E2736] bg-[#0D1118]"
           >
             <button
               type="button"
@@ -582,7 +634,21 @@ export default function App() {
               }`}
             >
               <MousePointer2 className="w-3.5 h-3.5 shrink-0" />
-              Mouse OS
+              Mouse
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={inspectorTab === "log"}
+              onClick={() => setInspectorTab("log")}
+              className={`flex items-center justify-center gap-1 py-3 text-[11px] font-semibold border-b-2 transition-colors whitespace-nowrap ${
+                inspectorTab === "log"
+                  ? "text-amber-400 border-amber-400 bg-[#111620]"
+                  : "text-slate-400 border-transparent hover:text-slate-200"
+              }`}
+            >
+              <Activity className="w-3.5 h-3.5 shrink-0" />
+              Log
             </button>
             <button
               type="button"
@@ -596,7 +662,7 @@ export default function App() {
               }`}
             >
               <ScanSearch className="w-3.5 h-3.5 shrink-0" />
-              AI Vision
+              AI
             </button>
             <button
               type="button"
@@ -635,6 +701,12 @@ export default function App() {
                   viewportRef.current?.resetMemory();
                   showNotice("Viste automatiche azzerate (vista iniziale e foto caricate mantenute).");
                 }}
+                correctionMode={correctionMode}
+                onToggleCorrectionMode={() => setCorrectionMode((v) => !v)}
+                onClearNegatives={() => {
+                  viewportRef.current?.clearNegatives();
+                  showNotice("Blacklist impostori azzerata.");
+                }}
                 onUploadReferencePhotos={async (files) => {
                   const count =
                     (await viewportRef.current?.addReferencePhotos(files)) ?? 0;
@@ -671,6 +743,18 @@ export default function App() {
                 onDisconnect={handleDisconnectBridge}
                 liveCommand={liveMouseCmd}
                 isLocked={telemetry.status === "locked"}
+              />
+            )}
+
+            {inspectorTab === "log" && (
+              <TrackingLogPanel
+                session={trackingSession}
+                windowMinutes={logWindowMinutes}
+                onChangeWindowMinutes={setLogWindowMinutes}
+                onResetLog={() => {
+                  setTrackingSession(createTrackingSession());
+                  showNotice("Log sessione e storico grafico azzerati.");
+                }}
               />
             )}
 

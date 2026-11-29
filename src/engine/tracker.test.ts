@@ -10,6 +10,8 @@ import {
 } from "./gimbalPhysics";
 import {
   addReferenceViewToTracker,
+  applyUserCorrection,
+  clearNegativeBank,
   createReferenceViewFromFrame,
   fitBoxAroundPoint,
   initTrackerOnBox,
@@ -26,6 +28,16 @@ import {
   isLocalhostBridgeUrl,
   stepMouseController,
 } from "./mouseBridge";
+import {
+  computeSessionSummary,
+  createTrackingSession,
+  exportSessionToCsv,
+  exportSessionToJson,
+  filterSamplesByWindow,
+  ingestTelemetrySnapshot,
+  resolveTrackingBoxVisualState,
+} from "./trackingLog";
+import type { TelemetrySnapshot } from "../types/tracking";
 
 interface SyntheticObject {
   x: number;
@@ -706,3 +718,281 @@ test("v4 uploaded reference photo unlocks Re-ID of a completely different back/s
   );
   assert.equal(tracker.memoryBank[0].isAnchor, true);
 });
+
+test("v5 resolveTrackingBoxVisualState maps all tracking statuses, warnings, learning flashes, overrides, and errors to distinct colors", () => {
+  const optimal = resolveTrackingBoxVisualState({
+    status: "locked",
+    confidence: 0.91,
+    peakMargin: 0.24,
+  });
+  assert.equal(optimal.code, "optimal");
+  assert.equal(optimal.strokeHex, "#10B981");
+  assert.equal(optimal.dashed, false);
+
+  const lowConf = resolveTrackingBoxVisualState({
+    status: "locked",
+    confidence: 0.64,
+    peakMargin: 0.14,
+  });
+  assert.equal(lowConf.code, "warning");
+  assert.equal(lowConf.strokeHex, "#F59E0B");
+
+  const learning = resolveTrackingBoxVisualState({
+    status: "locked",
+    confidence: 0.88,
+    peakMargin: 0.22,
+    recentlyLearned: true,
+  });
+  assert.equal(learning.code, "learning");
+  assert.equal(learning.strokeHex, "#38BDF8");
+
+  const searching = resolveTrackingBoxVisualState({
+    status: "searching",
+    confidence: 0.45,
+    peakMargin: 0.04,
+  });
+  assert.equal(searching.code, "searching");
+  assert.equal(searching.strokeHex, "#F97316");
+  assert.equal(searching.dashed, true);
+
+  const lost = resolveTrackingBoxVisualState({
+    status: "lost",
+    confidence: 0.22,
+    peakMargin: 0,
+  });
+  assert.equal(lost.code, "error");
+  assert.equal(lost.strokeHex, "#F43F5E");
+  assert.equal(lost.dashed, true);
+
+  const bridgeErr = resolveTrackingBoxVisualState({
+    status: "locked",
+    confidence: 0.9,
+    peakMargin: 0.2,
+    bridgeError: true,
+  });
+  assert.equal(bridgeErr.code, "error");
+  assert.equal(bridgeErr.strokeHex, "#F43F5E");
+
+  const handOverride = resolveTrackingBoxVisualState({
+    status: "locked",
+    confidence: 0.92,
+    peakMargin: 0.2,
+    userOverride: true,
+  });
+  assert.equal(handOverride.code, "override");
+  assert.equal(handOverride.strokeHex, "#A78BFA");
+});
+
+test("v5 multi-minute tracking session logger records samples across minute windows, emits metadata events, computes KPIs, and exports CSV/JSON", () => {
+  const t0 = 1_700_000_000_000;
+  let session = createTrackingSession(t0);
+
+  const mkSnap = (
+    overrides: Partial<TelemetrySnapshot>
+  ): TelemetrySnapshot => ({
+    status: "locked",
+    label: "Auto Rossa",
+    confidence: 0.9,
+    panDeg: 4.5,
+    tiltDeg: -1.2,
+    rollDeg: 0,
+    zoom: 1.8,
+    speedPxPerSec: 120,
+    targetCenterX: 0.52,
+    targetCenterY: 0.48,
+    cursorX: 0.52,
+    cursorY: 0.48,
+    activePoseLabel: "Iniziale",
+    memorizedViews: [
+      {
+        id: "v0",
+        poseLabel: "Iniziale",
+        isAnchor: true,
+        matchCount: 1,
+        previewRgb: [],
+        previewSize: 6,
+      },
+    ],
+    peakMargin: 0.22,
+    scaleRatio: 1.0,
+    depthTrend: "steady",
+    ...overrides,
+  });
+
+  // t = 0s: Lock acquired
+  session = ingestTelemetrySnapshot(session, mkSnap({}), t0 + 1000);
+  // t = 30s: AI learns a second view + subject approaches (scale 1.35x)
+  session = ingestTelemetrySnapshot(
+    session,
+    mkSnap({
+      scaleRatio: 1.35,
+      depthTrend: "approaching",
+      activePoseLabel: "Lato Dx",
+      memorizedViews: [
+        { id: "v0", poseLabel: "Iniziale", isAnchor: true, matchCount: 3, previewRgb: [], previewSize: 6 },
+        { id: "v1", poseLabel: "Lato Dx", isAnchor: false, scaleRatio: 1.35, matchCount: 1, previewRgb: [], previewSize: 6 },
+      ],
+    }),
+    t0 + 30_000
+  );
+  // t = 3m (180s): Brief occlusion searching
+  session = ingestTelemetrySnapshot(
+    session,
+    mkSnap({ status: "searching", confidence: 0.44, scaleRatio: 1.2 }),
+    t0 + 180_000
+  );
+  // t = 3m 10s (190s): Target lost (error event)
+  session = ingestTelemetrySnapshot(
+    session,
+    mkSnap({ status: "lost", confidence: 0.2, scaleRatio: 1.2 }),
+    t0 + 190_000
+  );
+  // t = 3m 20s (200s): Re-acquired
+  session = ingestTelemetrySnapshot(
+    session,
+    mkSnap({ status: "locked", confidence: 0.86, scaleRatio: 0.85, depthTrend: "receding" }),
+    t0 + 200_000
+  );
+
+  // Full session has all 5 samples and structured metadata events
+  assert.equal(session.samples.length, 5);
+  assert.ok(session.events.some((e) => e.title.includes("Soggetto Agganciato")));
+  assert.ok(session.events.some((e) => e.kind === "learning"));
+  assert.ok(session.events.some((e) => e.kind === "error"));
+  assert.ok(session.events.some((e) => e.title.includes("Riaggancio Riuscito")));
+
+  // Trailing 1-minute window from t0+200s only keeps samples in [140s..200s] -> 3 samples
+  const last1m = filterSamplesByWindow(session.samples, 1, t0 + 200_000);
+  assert.equal(last1m.length, 3);
+
+  // Trailing 5-minute window keeps all 5 samples
+  const last5m = filterSamplesByWindow(session.samples, 5, t0 + 200_000);
+  assert.equal(last5m.length, 5);
+
+  const summary = computeSessionSummary(last5m, session.events);
+  assert.equal(summary.activeSampleCount, 5);
+  assert.equal(summary.lockPercent, 60); // 3 locked out of 5 active samples
+  assert.equal(summary.errorCount, 1);
+  assert.equal(summary.learningCount, 2); // initial + Lato Dx
+  assert.ok(Math.abs(summary.minScale - 0.85) < 0.01);
+  assert.ok(Math.abs(summary.maxScale - 1.35) < 0.01);
+
+  const csv = exportSessionToCsv(last5m, session.events);
+  assert.ok(csv.startsWith("record_type,timestamp_iso,elapsed_sec"));
+  assert.ok(csv.includes("sample,"));
+  assert.ok(csv.includes("event,"));
+
+  const jsonParsed = JSON.parse(exportSessionToJson(session, summary)) as {
+    summary: { lockPercent: number };
+    samples: unknown[];
+    events: unknown[];
+  };
+  assert.equal(jsonParsed.summary.lockPercent, 60);
+  assert.equal(jsonParsed.samples.length, 5);
+  assert.ok(jsonParsed.events.length >= 4);
+});
+
+test("v6 applyUserCorrection learns hard-negative impostors, de-poisons views, blocks impostor Re-ID, and logs correction event", () => {
+  const w = 160;
+  const h = 90;
+  const trueBox = { x: 0.16, y: 0.4, w: 0.12, h: 0.14 };
+  const impostorBox = { x: 0.68, y: 0.4, w: 0.12, h: 0.14 };
+  const trueRed: [number, number, number] = [235, 42, 62];
+  // Similar warm-orange impostor that could look superficially close without hard-negative learning
+  const impostorOrange: [number, number, number] = [235, 118, 45];
+
+  const bothFrame = makeSyntheticFrameMulti(w, h, [
+    { ...trueBox, color: trueRed, stripe: "horizontal" },
+    { ...impostorBox, color: impostorOrange, stripe: "vertical" },
+  ]);
+
+  // Simulate tracker accidentally sitting on the impostor box
+  let tracker = initTrackerOnBox(bothFrame, impostorBox, "Soggetto");
+  assert.equal(tracker.negativeBank.length, 0);
+  assert.equal(tracker.correctionCount, 0);
+
+  // User clicks/corrects onto the TRUE subject -> impostor goes to negativeBank, true subject becomes protected correction view
+  tracker = applyUserCorrection(tracker, bothFrame, trueBox);
+  assert.equal(tracker.status, "locked");
+  assert.equal(tracker.correctionCount, 1);
+  assert.equal(tracker.negativeBank.length, 1);
+  assert.ok(
+    tracker.memoryBank.some((v) => v.poseLabel.includes("Correzione #1")),
+    "Expected protected Correzione #1 view in memoryBank"
+  );
+  const lockedCx = tracker.box.x + tracker.box.w * 0.5;
+  assert.ok(
+    Math.abs(lockedCx - (trueBox.x + trueBox.w * 0.5)) < 0.04,
+    `Expected immediate lock on true subject x~0.22, got ${lockedCx.toFixed(2)}`
+  );
+
+  // True subject disappears, leaving ONLY the blacklisted impostor visible -> must stay lost/searching and NEVER lock on impostor!
+  const onlyImpostorFrame = makeSyntheticFrameMulti(w, h, [
+    { ...impostorBox, color: impostorOrange, stripe: "vertical" },
+  ]);
+  for (let i = 0; i < 36; i++) {
+    tracker = stepTracker(tracker, onlyImpostorFrame, 0.05);
+  }
+  assert.notEqual(
+    tracker.status,
+    "locked",
+    "Tracker must refuse to re-lock onto blacklisted impostor"
+  );
+
+  // True subject reappears at a new position alongside the impostor -> must cleanly re-lock on TRUE subject!
+  const trueReturnBox = { x: 0.36, y: 0.45, w: 0.12, h: 0.14 };
+  const returnFrame = makeSyntheticFrameMulti(w, h, [
+    { ...trueReturnBox, color: trueRed, stripe: "horizontal" },
+    { ...impostorBox, color: impostorOrange, stripe: "vertical" },
+  ]);
+  for (let i = 0; i < 10; i++) {
+    tracker = stepTracker(tracker, returnFrame, 1 / 30);
+  }
+  assert.equal(tracker.status, "locked");
+  const relockedCx = tracker.box.x + tracker.box.w * 0.5;
+  assert.ok(
+    Math.abs(relockedCx - (trueReturnBox.x + trueReturnBox.w * 0.5)) < 0.06,
+    `Expected re-lock on true subject x~0.42 (not impostor x~0.74), got ${relockedCx.toFixed(2)}`
+  );
+
+  // clearNegativeBank empties blacklist cleanly
+  tracker = clearNegativeBank(tracker);
+  assert.equal(tracker.negativeBank.length, 0);
+
+  // Verify trackingLog emits a metadata event when correctionCount increments
+  const t0 = 1_700_000_000_000;
+  let session = createTrackingSession(t0);
+  const baseSnap: TelemetrySnapshot = {
+    status: "locked",
+    label: "Soggetto",
+    confidence: 0.92,
+    panDeg: 0,
+    tiltDeg: 0,
+    rollDeg: 0,
+    zoom: 1.5,
+    speedPxPerSec: 60,
+    targetCenterX: 0.42,
+    targetCenterY: 0.52,
+    cursorX: 0.42,
+    cursorY: 0.52,
+    activePoseLabel: "Correzione #1",
+    memorizedViews: [],
+    peakMargin: 0.25,
+    scaleRatio: 1,
+    depthTrend: "steady",
+    negativeCount: 0,
+    correctionCount: 0,
+  };
+  session = ingestTelemetrySnapshot(session, baseSnap, t0 + 500);
+  session = ingestTelemetrySnapshot(
+    session,
+    { ...baseSnap, negativeCount: 1, correctionCount: 1 },
+    t0 + 1500
+  );
+  assert.ok(
+    session.events.some((e) => e.title.includes("Correzione Utente #1")),
+    "Expected Correzione Utente #1 metadata event in session log"
+  );
+});
+
+
