@@ -15,12 +15,14 @@ import {
   type NormalizedBox,
 } from "./engine/gimbalPhysics";
 import {
-  computeMouseCommand,
+  createInitialMouseControllerState,
   DEFAULT_MOUSE_BRIDGE_CONFIG,
   IDLE_MOUSE_COMMAND,
-  isLocalhostWsUrl,
+  isLocalhostBridgeUrl,
+  stepMouseController,
   type MouseBridgeConfig,
   type MouseCommand,
+  type MouseControllerState,
 } from "./engine/mouseBridge";
 import type { DemoSceneId } from "./engine/demoScenes";
 import {
@@ -105,28 +107,26 @@ export default function App() {
   const [bridgeMsg, setBridgeMsg] = useState<string | null>(null);
   const [bridgeOs, setBridgeOs] = useState<string | null>(null);
   const [bridgePausedByF8, setBridgePausedByF8] = useState(false);
+  const [bridgeUserOverride, setBridgeUserOverride] = useState(false);
   const [liveMouseCmd, setLiveMouseCmd] =
     useState<MouseCommand>(IDLE_MOUSE_COMMAND);
 
-  const wsRef = useRef<WebSocket | null>(null);
-  const lastMouseCmdRef = useRef<MouseCommand>(IDLE_MOUSE_COMMAND);
+  const bridgeConnectedRef = useRef<boolean>(false);
+  const bridgeBaseUrlRef = useRef<string>("http://127.0.0.1:8765");
+  const aimInFlightRef = useRef<boolean>(false);
+  const aimFailCountRef = useRef<number>(0);
+  const userOverrideRef = useRef<boolean>(false);
+  const mouseCtlStateRef = useRef<MouseControllerState>(
+    createInitialMouseControllerState()
+  );
   const lastMouseUiPushRef = useRef<number>(0);
 
-  // Clean up object URLs & WebSocket on unmount
+  // Clean up object URLs on unmount
   useEffect(() => {
     return () => {
       if (lastClip?.url) URL.revokeObjectURL(lastClip.url);
     };
   }, [lastClip]);
-
-  useEffect(() => {
-    return () => {
-      if (wsRef.current) {
-        wsRef.current.close();
-        wsRef.current = null;
-      }
-    };
-  }, []);
 
   // Global keyboard shortcuts (Escape = unlock, R = recenter)
   useEffect(() => {
@@ -151,109 +151,189 @@ export default function App() {
   }, []);
 
   const handleDisconnectBridge = useCallback(() => {
-    if (wsRef.current) {
-      wsRef.current.close();
-      wsRef.current = null;
-    }
+    bridgeConnectedRef.current = false;
+    aimInFlightRef.current = false;
+    aimFailCountRef.current = 0;
+    userOverrideRef.current = false;
+    mouseCtlStateRef.current = createInitialMouseControllerState();
     setBridgeState("disconnected");
     setBridgeOs(null);
     setBridgePausedByF8(false);
+    setBridgeUserOverride(false);
     setBridgeMsg(null);
   }, []);
 
-  const handleConnectBridge = useCallback(() => {
-    const url = mouseConfigRef.current.wsUrl.trim();
-    if (!isLocalhostWsUrl(url)) {
+  const handleConnectBridge = useCallback(async () => {
+    const rawUrl = mouseConfigRef.current.bridgeUrl.trim().replace(/\/+$/, "");
+    if (!isLocalhostBridgeUrl(rawUrl)) {
       setBridgeState("error");
-      setBridgeMsg("Indirizzo non valido: usa ws://127.0.0.1:8765.");
+      setBridgeMsg("Indirizzo non valido: usa http://127.0.0.1:8765.");
       return;
     }
-    if (wsRef.current) {
-      wsRef.current.close();
-      wsRef.current = null;
-    }
-    setBridgeState("connecting");
-    setBridgeMsg("Connessione allo script locale in corso...");
-    try {
-      const ws = new WebSocket(url);
-      wsRef.current = ws;
 
-      ws.onopen = () => {
+    bridgeConnectedRef.current = false;
+    aimFailCountRef.current = 0;
+    setBridgeState("connecting");
+    setBridgeMsg("Verifica connessione allo script locale...");
+
+    // Try requested loopback host first, then automatic 127.0.0.1 <-> localhost fallback
+    const candidates = [rawUrl];
+    if (rawUrl.includes("127.0.0.1")) {
+      candidates.push(rawUrl.replace("127.0.0.1", "localhost"));
+    } else if (rawUrl.includes("localhost")) {
+      candidates.push(rawUrl.replace("localhost", "127.0.0.1"));
+    }
+
+    let lastErr = "connessione rifiutata o bloccata dal browser";
+    for (const candidateUrl of candidates) {
+      const controller = new AbortController();
+      const timeoutId = window.setTimeout(() => controller.abort(), 3000);
+      try {
+        const resp = await fetch(`${candidateUrl}/ping`, {
+          method: "GET",
+          mode: "cors",
+          cache: "no-store",
+          signal: controller.signal,
+        });
+        window.clearTimeout(timeoutId);
+
+        if (!resp.ok) {
+          throw new Error(`HTTP ${resp.status}`);
+        }
+        const data = (await resp.json()) as {
+          ok?: boolean;
+          os?: string;
+          paused?: boolean;
+          userOverride?: boolean;
+        };
+        if (!data.ok) {
+          throw new Error("Risposta non valida dal bridge locale");
+        }
+
+        bridgeBaseUrlRef.current = candidateUrl;
+        bridgeConnectedRef.current = true;
+        userOverrideRef.current = Boolean(data.userOverride);
+        setBridgeOs(data.os ?? null);
+        setBridgePausedByF8(Boolean(data.paused));
+        setBridgeUserOverride(Boolean(data.userOverride));
         setBridgeState("connected");
         setBridgeMsg(
-          "Bridge collegato. Attiva l'interruttore per inviare l'input mouse al gioco."
+          "Bridge locale collegato. Attiva l'interruttore per inviare l'input mouse al gioco."
         );
-      };
-
-      ws.onmessage = (ev) => {
-        try {
-          const data = JSON.parse(String(ev.data)) as {
-            type?: string;
-            os?: string;
-            paused?: boolean;
-          };
-          if (data.type === "hello") {
-            if (data.os) setBridgeOs(data.os);
-            if (typeof data.paused === "boolean") {
-              setBridgePausedByF8(data.paused);
-            }
-          } else if (data.type === "status" && typeof data.paused === "boolean") {
-            setBridgePausedByF8(data.paused);
-          }
-        } catch {
-          // Ignore malformed bridge frames
-        }
-      };
-
-      ws.onerror = () => {
-        setBridgeState("error");
-        setBridgeMsg(
-          "Nessun bridge in ascolto su " +
-            url +
-            ". Avvia prima aerotrack_mouse_bridge.py sul PC."
-        );
-      };
-
-      ws.onclose = () => {
-        wsRef.current = null;
-        setBridgeOs(null);
-        setBridgePausedByF8(false);
-        setBridgeState((prev) => (prev === "error" ? "error" : "disconnected"));
-      };
-    } catch {
-      setBridgeState("error");
-      setBridgeMsg(
-        "Impossibile aprire il socket locale verso " + url + "."
-      );
+        return;
+      } catch (err) {
+        window.clearTimeout(timeoutId);
+        lastErr = err instanceof Error ? err.message : String(err);
+      }
     }
+
+    bridgeConnectedRef.current = false;
+    setBridgeState("error");
+    const inIframe =
+      typeof window !== "undefined" && window.self !== window.top;
+    setBridgeMsg(
+      inIframe
+        ? `L'anteprima incorporata di AI Studio blocca le connessioni a 127.0.0.1. Scarica 'aerotrack_local.py' qui sotto e avvialo con 'python aerotrack_local.py': aprirà automaticamente la Console Locale su http://127.0.0.1:8765 senza blocchi!`
+        : `Impossibile raggiungere ${rawUrl} (${lastErr}). Avvia 'python aerotrack_local.py' sul PC oppure apri direttamente http://127.0.0.1:8765.`
+    );
   }, []);
 
-  // High-frequency (~33Hz) live track handler for low-latency Mouse OS Bridge streaming
+  // Poll bridge heartbeat while connected & armed so user hand-override / F8 status stays synced even in calm zone
+  useEffect(() => {
+    if (bridgeState !== "connected" || !mouseConfig.armed) return;
+    const id = window.setInterval(async () => {
+      if (!bridgeConnectedRef.current) return;
+      try {
+        const resp = await fetch(`${bridgeBaseUrlRef.current}/ping`, {
+          method: "GET",
+          mode: "cors",
+          cache: "no-store",
+        });
+        if (!resp.ok) return;
+        const data = (await resp.json()) as {
+          paused?: boolean;
+          userOverride?: boolean;
+        };
+        if (typeof data.paused === "boolean") {
+          setBridgePausedByF8(data.paused);
+        }
+        if (typeof data.userOverride === "boolean") {
+          userOverrideRef.current = data.userOverride;
+          setBridgeUserOverride(data.userOverride);
+        }
+      } catch {
+        // Ignore transient poll errors; /aim tracks hard disconnects
+      }
+    }, 350);
+    return () => window.clearInterval(id);
+  }, [bridgeState, mouseConfig.armed]);
+
+  // High-frequency (~33Hz) live track handler for low-latency Anti-Wobble Mouse OS Bridge streaming
   const handleLiveFrame = useCallback((frame: LiveTrackFrame) => {
     const cfg = mouseConfigRef.current;
-    const cmd = computeMouseCommand(
-      frame,
-      lastMouseCmdRef.current,
-      cfg,
-      typeof window !== "undefined" ? window.screen?.width || 1920 : 1920,
-      typeof window !== "undefined" ? window.screen?.height || 1080 : 1080
-    );
-    lastMouseCmdRef.current = cmd;
+    const sw = typeof window !== "undefined" ? window.screen?.width || 1920 : 1920;
+    const sh = typeof window !== "undefined" ? window.screen?.height || 1080 : 1080;
 
-    // Transmit immediately to local OS mouse bridge when connected & armed
-    const ws = wsRef.current;
-    if (ws && ws.readyState === WebSocket.OPEN && cfg.armed && cmd.active) {
-      ws.send(
-        JSON.stringify({
-          type: "aim",
-          active: true,
-          mode: cmd.mode,
-          normX: cmd.normX,
-          normY: cmd.normY,
-          deltaX: cmd.deltaX,
-          deltaY: cmd.deltaY,
+    const { command: cmd, state: nextState } = stepMouseController(
+      frame,
+      mouseCtlStateRef.current,
+      cfg,
+      sw,
+      sh,
+      userOverrideRef.current
+    );
+    mouseCtlStateRef.current = nextState;
+
+    // Transmit to local OS mouse bridge ONLY when engaged past movement threshold / calm zone
+    const hasMovement =
+      cmd.mode === "absolute_cursor" || cmd.deltaX !== 0 || cmd.deltaY !== 0;
+    if (
+      bridgeConnectedRef.current &&
+      cfg.armed &&
+      cmd.active &&
+      cmd.engaged &&
+      hasMovement &&
+      !aimInFlightRef.current
+    ) {
+      aimInFlightRef.current = true;
+      const body = JSON.stringify({
+        active: true,
+        mode: cmd.mode,
+        normX: cmd.normX,
+        normY: cmd.normY,
+        deltaX: cmd.deltaX,
+        deltaY: cmd.deltaY,
+      });
+      fetch(`${bridgeBaseUrlRef.current}/aim`, {
+        method: "POST",
+        mode: "cors",
+        headers: { "Content-Type": "text/plain;charset=utf-8" },
+        body,
+      })
+        .then((r) => (r.ok ? r.json() : Promise.reject(new Error("HTTP"))))
+        .then((res: { paused?: boolean; userOverride?: boolean }) => {
+          aimFailCountRef.current = 0;
+          if (typeof res.paused === "boolean") {
+            setBridgePausedByF8(res.paused);
+          }
+          if (typeof res.userOverride === "boolean") {
+            userOverrideRef.current = res.userOverride;
+            setBridgeUserOverride(res.userOverride);
+          }
         })
-      );
+        .catch(() => {
+          aimFailCountRef.current += 1;
+          if (aimFailCountRef.current >= 5) {
+            bridgeConnectedRef.current = false;
+            setBridgeState("error");
+            setBridgeMsg(
+              "Connessione al bridge locale interrotta. Verifica che aerotrack_local.py sia ancora in esecuzione."
+            );
+          }
+        })
+        .finally(() => {
+          aimInFlightRef.current = false;
+        });
     }
 
     // Throttle React preview state updates to ~10Hz so UI never janks
@@ -565,6 +645,7 @@ export default function App() {
                 connectionMessage={bridgeMsg}
                 bridgeOs={bridgeOs}
                 bridgePausedByF8={bridgePausedByF8}
+                bridgeUserOverride={bridgeUserOverride}
                 onConnect={handleConnectBridge}
                 onDisconnect={handleDisconnectBridge}
                 liveCommand={liveMouseCmd}

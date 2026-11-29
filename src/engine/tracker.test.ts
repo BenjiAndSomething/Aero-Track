@@ -17,10 +17,10 @@ import {
   type FrameBuffer,
 } from "./trackerCore";
 import {
-  computeMouseCommand,
+  createInitialMouseControllerState,
   DEFAULT_MOUSE_BRIDGE_CONFIG,
-  IDLE_MOUSE_COMMAND,
-  isLocalhostWsUrl,
+  isLocalhostBridgeUrl,
+  stepMouseController,
 } from "./mouseBridge";
 
 interface SyntheticObject {
@@ -396,54 +396,191 @@ test("v3 tracker handles abrupt direction reversal (game strafe) with tight lock
   );
 });
 
-test("mouseBridge computes deadzone-filtered clamped deltas, stops safely when unlocked, and enforces localhost URLs", () => {
-  assert.equal(isLocalhostWsUrl("ws://127.0.0.1:8765"), true);
-  assert.equal(isLocalhostWsUrl("ws://localhost:8765"), true);
-  assert.equal(isLocalhostWsUrl("ws://evil.example.com:8765"), false);
-  assert.equal(isLocalhostWsUrl("http://127.0.0.1:8765"), false);
+test("mouseBridge enforces calm zone, movement threshold, hand-override safety stop, and localhost URLs", () => {
+  assert.equal(isLocalhostBridgeUrl("http://127.0.0.1:8765"), true);
+  assert.equal(isLocalhostBridgeUrl("http://localhost:8765"), true);
+  assert.equal(isLocalhostBridgeUrl("http://evil.example.com:8765"), false);
+  assert.equal(isLocalhostBridgeUrl("ws://127.0.0.1:8765"), false);
 
   const cfg = {
     ...DEFAULT_MOUSE_BRIDGE_CONFIG,
     armed: true,
-    deadzonePx: 10,
-    maxStepPx: 30,
-    sensitivity: 1.5,
-    smoothing: 0,
+    deadzonePx: 16,
+    minMotionPx: 6,
+    antiWobble: 0.65,
+    maxStepPx: 22,
+    sensitivity: 0.85,
+    smoothing: 0.35,
     minConfidence: 0.65,
   };
 
-  // Within deadzone -> zero delta
-  const inDeadzone = computeMouseCommand(
-    { status: "locked", sourceX: 0.502, sourceY: 0.501, boxW: 0.1, boxH: 0.1, confidence: 0.9, peakMargin: 0.2, timestamp: 1 },
-    IDLE_MOUSE_COMMAND,
-    cfg,
-    1920,
-    1080
-  );
-  assert.equal(inDeadzone.active, true);
-  assert.equal(inDeadzone.deltaX, 0);
-  assert.equal(inDeadzone.deltaY, 0);
+  let state = createInitialMouseControllerState();
 
-  // Far target -> clamped to maxStepPx
-  const farTarget = computeMouseCommand(
-    { status: "locked", sourceX: 0.95, sourceY: 0.5, boxW: 0.1, boxH: 0.1, confidence: 0.92, peakMargin: 0.25, timestamp: 2 },
-    IDLE_MOUSE_COMMAND,
+  // Micro-jitter inside calm zone (< minMotionPx) must NOT engage mouse
+  for (let i = 0; i < 6; i++) {
+    const jitterX = 0.5 + (i % 2 === 0 ? 0.001 : -0.001); // ~2 px
+    const res = stepMouseController(
+      {
+        status: "locked",
+        sourceX: jitterX,
+        sourceY: 0.501,
+        boxW: 0.1,
+        boxH: 0.1,
+        confidence: 0.92,
+        peakMargin: 0.25,
+        timestamp: 1000 + i * 33,
+      },
+      state,
+      cfg,
+      1920,
+      1080,
+      false
+    );
+    state = res.state;
+    assert.equal(res.command.active, true);
+    assert.equal(res.command.engaged, false);
+    assert.equal(res.command.deltaX, 0);
+    assert.equal(res.command.deltaY, 0);
+  }
+
+  // Far target displacement engages smoothly and stays clamped within maxStepPx
+  const farRes = stepMouseController(
+    {
+      status: "locked",
+      sourceX: 0.88,
+      sourceY: 0.5,
+      boxW: 0.1,
+      boxH: 0.1,
+      confidence: 0.92,
+      peakMargin: 0.25,
+      timestamp: 1300,
+    },
+    state,
     cfg,
     1920,
-    1080
+    1080,
+    false
   );
-  assert.equal(farTarget.active, true);
-  assert.ok(farTarget.deltaX > 0 && farTarget.deltaX <= 30.01);
+  state = farRes.state;
+  assert.equal(farRes.command.active, true);
+  assert.equal(farRes.command.engaged, true);
+  assert.ok(
+    farRes.command.deltaX > 0 && farRes.command.deltaX <= cfg.maxStepPx + 0.01
+  );
+
+  // Physical hand override instantly stops mouse injection
+  const overrideRes = stepMouseController(
+    {
+      status: "locked",
+      sourceX: 0.88,
+      sourceY: 0.5,
+      boxW: 0.1,
+      boxH: 0.1,
+      confidence: 0.92,
+      peakMargin: 0.25,
+      timestamp: 1333,
+    },
+    state,
+    cfg,
+    1920,
+    1080,
+    true
+  );
+  assert.equal(overrideRes.command.active, false);
+  assert.equal(overrideRes.command.engaged, false);
+  assert.equal(overrideRes.command.deltaX, 0);
 
   // Low confidence -> safety stop!
-  const unsafe = computeMouseCommand(
-    { status: "locked", sourceX: 0.8, sourceY: 0.5, boxW: 0.1, boxH: 0.1, confidence: 0.4, peakMargin: 0.05, timestamp: 3 },
-    farTarget,
+  const unsafeRes = stepMouseController(
+    {
+      status: "locked",
+      sourceX: 0.8,
+      sourceY: 0.5,
+      boxW: 0.1,
+      boxH: 0.1,
+      confidence: 0.4,
+      peakMargin: 0.05,
+      timestamp: 1366,
+    },
+    state,
     cfg,
     1920,
-    1080
+    1080,
+    false
   );
-  assert.equal(unsafe.active, false);
-  assert.equal(unsafe.deltaX, 0);
-  assert.equal(unsafe.deltaY, 0);
+  assert.equal(unsafeRes.command.active, false);
+  assert.equal(unsafeRes.command.deltaX, 0);
+  assert.equal(unsafeRes.command.deltaY, 0);
+});
+
+test("anti-wobble closed-loop controller converges cleanly under 3-frame game capture latency without oscillation", () => {
+  const cfg = {
+    ...DEFAULT_MOUSE_BRIDGE_CONFIG,
+    armed: true,
+    deadzonePx: 14,
+    minMotionPx: 5,
+    antiWobble: 0.7,
+    sensitivity: 0.7,
+    smoothing: 0.45,
+    maxStepPx: 22,
+  };
+
+  let state = createInitialMouseControllerState();
+  // Simulate a 3D game where camera yaw responds to mouse deltaX (2.2 screen px per 1 mouse delta px)
+  // AND screen capture has a realistic 3-frame (~100ms) pipeline delay!
+  const cameraGain = 2.2;
+  const delayQueue: number[] = [0, 0, 0];
+  let trueErrPx = 220; // Subject jumps 220px to the right of crosshair
+  let maxOvershootLeftPx = 0;
+  let signFlips = 0;
+  let prevSign = 1;
+
+  for (let i = 0; i < 90; i++) {
+    // Apply delayed mouse command from 3 frames ago to true camera angle
+    const appliedDx = delayQueue.shift() ?? 0;
+    trueErrPx -= appliedDx * cameraGain;
+
+    if (trueErrPx < 0) {
+      maxOvershootLeftPx = Math.max(maxOvershootLeftPx, -trueErrPx);
+    }
+    const currSign = trueErrPx > 12 ? 1 : trueErrPx < -12 ? -1 : prevSign;
+    if (currSign !== prevSign) {
+      signFlips += 1;
+      prevSign = currSign;
+    }
+
+    const res = stepMouseController(
+      {
+        status: "locked",
+        sourceX: 0.5 + trueErrPx / 1920,
+        sourceY: 0.5,
+        boxW: 0.08,
+        boxH: 0.12,
+        confidence: 0.9,
+        peakMargin: 0.25,
+        timestamp: 2000 + i * 33,
+      },
+      state,
+      cfg,
+      1920,
+      1080,
+      false
+    );
+    state = res.state;
+    delayQueue.push(res.command.deltaX);
+  }
+
+  // Must settle calmly inside the center zone with minimal overshoot and ZERO runaway wobble!
+  assert.ok(
+    Math.abs(trueErrPx) <= 22,
+    `Expected target to settle near center (<=22px), got ${trueErrPx.toFixed(1)}px`
+  );
+  assert.ok(
+    maxOvershootLeftPx < 35,
+    `Expected minimal overshoot (<35px), got ${maxOvershootLeftPx.toFixed(1)}px`
+  );
+  assert.ok(
+    signFlips <= 1,
+    `Expected zero pendulum wobble (<=1 sign flip), got ${signFlips} flips`
+  );
 });

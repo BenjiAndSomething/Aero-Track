@@ -3,6 +3,7 @@ import {
   Check,
   Copy,
   Download,
+  ExternalLink,
   MousePointer2,
   Plug,
   PlugZap,
@@ -11,7 +12,7 @@ import {
 } from "lucide-react";
 import {
   generateLocalBridgeScript,
-  isLocalhostWsUrl,
+  isLocalhostBridgeUrl,
   type MouseBridgeConfig,
   type MouseCommand,
   type MouseControlMode,
@@ -30,6 +31,7 @@ interface MouseBridgePanelProps {
   connectionMessage: string | null;
   bridgeOs: string | null;
   bridgePausedByF8: boolean;
+  bridgeUserOverride: boolean;
   onConnect: () => void;
   onDisconnect: () => void;
   liveCommand: MouseCommand;
@@ -43,6 +45,7 @@ export function MouseBridgePanel({
   connectionMessage,
   bridgeOs,
   bridgePausedByF8,
+  bridgeUserOverride,
   onConnect,
   onDisconnect,
   liveCommand,
@@ -54,13 +57,13 @@ export function MouseBridgePanel({
     onChange({ ...config, ...partial });
   };
 
-  const urlValid = isLocalhostWsUrl(config.wsUrl);
+  const urlValid = isLocalhostBridgeUrl(config.bridgeUrl);
   const isConnected = connectionState === "connected";
 
   const handleDownloadScript = () => {
     let port = 8765;
     try {
-      const parsed = new URL(config.wsUrl);
+      const parsed = new URL(config.bridgeUrl);
       if (parsed.port) port = Number(parsed.port) || 8765;
     } catch {
       port = 8765;
@@ -70,7 +73,7 @@ export function MouseBridgePanel({
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = "aerotrack_mouse_bridge.py";
+    a.download = "aerotrack_local.py";
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
@@ -78,7 +81,7 @@ export function MouseBridgePanel({
   };
 
   const handleCopyCommand = async () => {
-    const cmd = "pip install websockets && python aerotrack_mouse_bridge.py";
+    const cmd = "python aerotrack_local.py";
     try {
       await navigator.clipboard.writeText(cmd);
       setCopiedCmd(true);
@@ -119,7 +122,9 @@ export function MouseBridgePanel({
               isConnected
                 ? bridgePausedByF8
                   ? "text-amber-400"
-                  : "text-emerald-400"
+                  : bridgeUserOverride
+                    ? "text-sky-400"
+                    : "text-emerald-400"
                 : connectionState === "error"
                   ? "text-rose-400"
                   : "text-slate-500"
@@ -128,7 +133,9 @@ export function MouseBridgePanel({
             {isConnected
               ? bridgePausedByF8
                 ? "In pausa (F8)"
-                : `Connesso${bridgeOs ? ` · ${bridgeOs}` : ""}`
+                : bridgeUserOverride
+                  ? "Mano utente (pausa)"
+                  : `Connesso${bridgeOs ? ` · ${bridgeOs}` : ""}`
               : connectionState === "connecting"
                 ? "Connessione..."
                 : "Non collegato"}
@@ -142,14 +149,14 @@ export function MouseBridgePanel({
           l'input mouse reale a giochi 3D o finestre desktop.
         </p>
 
-        {/* Localhost WebSocket URL + Connect/Disconnect */}
+        {/* Localhost HTTP Bridge URL + Connect/Disconnect */}
         <div className="flex gap-2">
           <input
             type="text"
-            value={config.wsUrl}
-            onChange={(e) => patch({ wsUrl: e.target.value })}
+            value={config.bridgeUrl}
+            onChange={(e) => patch({ bridgeUrl: e.target.value })}
             disabled={isConnected}
-            aria-label="Indirizzo WebSocket locale"
+            aria-label="Indirizzo Bridge locale"
             className="flex-1 min-w-0 px-2.5 py-1.5 bg-[#0D1118] border border-[#1E2736] rounded text-xs font-mono text-slate-200 focus:outline-none focus:border-amber-400/60 disabled:opacity-60"
           />
           {isConnected ? (
@@ -176,19 +183,34 @@ export function MouseBridgePanel({
 
         {!urlValid && (
           <p className="text-[11px] text-rose-400">
-            Per sicurezza sono consentiti solo indirizzi locali (ws://127.0.0.1 o
-            ws://localhost).
+            Per sicurezza sono consentiti solo indirizzi locali (http://127.0.0.1 o
+            http://localhost).
           </p>
         )}
 
         {connectionMessage && (
-          <p
-            className={`text-[11px] leading-snug ${
-              connectionState === "error" ? "text-rose-400" : "text-slate-400"
-            }`}
-          >
-            {connectionMessage}
-          </p>
+          <div className="flex flex-col gap-1.5">
+            <p
+              className={`text-[11px] leading-snug ${
+                connectionState === "error" ? "text-rose-400" : "text-slate-400"
+              }`}
+            >
+              {connectionMessage}
+            </p>
+            {connectionState === "error" && urlValid && (
+              <div className="flex flex-wrap items-center gap-3 pt-0.5 text-[11px]">
+                <a
+                  href={config.bridgeUrl.trim().replace(/\/+$/, "")}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 font-semibold text-amber-400 hover:text-amber-300"
+                >
+                  <ExternalLink className="w-3 h-3" />
+                  Apri Console Locale ({config.bridgeUrl.trim().replace(/^https?:\/\//, "")})
+                </a>
+              </div>
+            )}
+          </div>
         )}
 
         {/* Arm / Pause Output Toggle */}
@@ -230,8 +252,26 @@ export function MouseBridgePanel({
           <h3 className="text-xs font-semibold text-slate-300">
             Vettore Output Mouse (Anteprima Live)
           </h3>
-          <span className="font-mono text-[11px] text-slate-400 tabular-nums">
-            {liveCommand.active ? "ATTIVO" : isLocked ? "SOTTO SOGLIA" : "IN ATTESA"}
+          <span
+            className={`font-mono text-[11px] tabular-nums ${
+              bridgeUserOverride
+                ? "text-sky-400"
+                : liveCommand.active && liveCommand.engaged
+                  ? "text-amber-400"
+                  : liveCommand.active
+                    ? "text-emerald-400"
+                    : "text-slate-400"
+            }`}
+          >
+            {bridgeUserOverride
+              ? "MANO UTENTE"
+              : liveCommand.active && liveCommand.engaged
+                ? "INSEGUIMENTO"
+                : liveCommand.active
+                  ? "ZONA CALMA"
+                  : isLocked
+                    ? "SOTTO SOGLIA"
+                    : "IN ATTESA"}
           </span>
         </div>
 
@@ -249,14 +289,14 @@ export function MouseBridgePanel({
               <circle
                 cx={cx}
                 cy={cy}
-                r={Math.max(4, Math.min(20, config.deadzonePx * 0.55))}
+                r={Math.max(5, Math.min(26, config.deadzonePx * 0.45))}
                 fill="none"
-                stroke="#334155"
+                stroke={liveCommand.active && !liveCommand.engaged ? "#10B981" : "#334155"}
                 strokeDasharray="2 2"
                 strokeWidth="1"
               />
             )}
-            {liveCommand.active && (
+            {liveCommand.active && liveCommand.engaged && (
               <>
                 {config.mode === "relative_fps" && (
                   <line
@@ -347,12 +387,75 @@ export function MouseBridgePanel({
           </p>
         </div>
 
-        {/* Sliders */}
+        {/* Anti-Wobble & Motion Threshold Sliders */}
         <div className="flex flex-col gap-2.5">
           <div className="flex flex-col gap-1">
             <div className="flex justify-between text-xs">
+              <label htmlFor="bridge-minmotion" className="text-slate-300">
+                Soglia Movimento Soggetto
+              </label>
+              <span className="font-mono text-amber-400 tabular-nums">
+                {config.minMotionPx} px
+              </span>
+            </div>
+            <input
+              id="bridge-minmotion"
+              type="range"
+              min={1}
+              max={24}
+              step={1}
+              value={config.minMotionPx}
+              onChange={(e) => patch({ minMotionPx: Number(e.target.value) })}
+              className="w-full"
+            />
+          </div>
+
+          <div className="flex flex-col gap-1">
+            <div className="flex justify-between text-xs">
+              <label htmlFor="bridge-deadzone" className="text-slate-300">
+                Zona Calma Centro
+              </label>
+              <span className="font-mono text-slate-300 tabular-nums">
+                {config.deadzonePx} px
+              </span>
+            </div>
+            <input
+              id="bridge-deadzone"
+              type="range"
+              min={4}
+              max={60}
+              step={2}
+              value={config.deadzonePx}
+              onChange={(e) => patch({ deadzonePx: Number(e.target.value) })}
+              className="w-full"
+            />
+          </div>
+
+          <div className="flex flex-col gap-1">
+            <div className="flex justify-between text-xs">
+              <label htmlFor="bridge-antiwobble" className="text-slate-300">
+                Freno Anti-Wobble (PD)
+              </label>
+              <span className="font-mono text-emerald-400 tabular-nums">
+                {Math.round(config.antiWobble * 100)}%
+              </span>
+            </div>
+            <input
+              id="bridge-antiwobble"
+              type="range"
+              min={0}
+              max={1}
+              step={0.05}
+              value={config.antiWobble}
+              onChange={(e) => patch({ antiWobble: Number(e.target.value) })}
+              className="w-full"
+            />
+          </div>
+
+          <div className="flex flex-col gap-1">
+            <div className="flex justify-between text-xs">
               <label htmlFor="bridge-sens" className="text-slate-300">
-                Sensibilità Mouse
+                Sensibilità Gimbal
               </label>
               <span className="font-mono text-amber-400 tabular-nums">
                 {config.sensitivity.toFixed(2)}x
@@ -361,8 +464,8 @@ export function MouseBridgePanel({
             <input
               id="bridge-sens"
               type="range"
-              min={0.2}
-              max={2.6}
+              min={0.15}
+              max={2.0}
               step={0.05}
               value={config.sensitivity}
               onChange={(e) => patch({ sensitivity: Number(e.target.value) })}
@@ -373,7 +476,7 @@ export function MouseBridgePanel({
           <div className="flex flex-col gap-1">
             <div className="flex justify-between text-xs">
               <label htmlFor="bridge-smooth" className="text-slate-300">
-                Smorzamento (Anti-Jitter)
+                Morbidezza Traiettoria
               </label>
               <span className="font-mono text-slate-300 tabular-nums">
                 {Math.round(config.smoothing * 100)}%
@@ -383,8 +486,8 @@ export function MouseBridgePanel({
               id="bridge-smooth"
               type="range"
               min={0}
-              max={0.8}
-              step={0.04}
+              max={0.85}
+              step={0.05}
               value={config.smoothing}
               onChange={(e) => patch({ smoothing: Number(e.target.value) })}
               className="w-full"
@@ -393,21 +496,21 @@ export function MouseBridgePanel({
 
           <div className="flex flex-col gap-1">
             <div className="flex justify-between text-xs">
-              <label htmlFor="bridge-deadzone" className="text-slate-300">
-                Zona Morta Centro
+              <label htmlFor="bridge-maxstep" className="text-slate-300">
+                Velocità Max per Frame
               </label>
               <span className="font-mono text-slate-300 tabular-nums">
-                {config.deadzonePx} px
+                {config.maxStepPx} px
               </span>
             </div>
             <input
-              id="bridge-deadzone"
+              id="bridge-maxstep"
               type="range"
-              min={0}
-              max={24}
-              step={1}
-              value={config.deadzonePx}
-              onChange={(e) => patch({ deadzonePx: Number(e.target.value) })}
+              min={6}
+              max={50}
+              step={2}
+              value={config.maxStepPx}
+              onChange={(e) => patch({ maxStepPx: Number(e.target.value) })}
               className="w-full"
             />
           </div>
@@ -473,12 +576,12 @@ export function MouseBridgePanel({
           className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded text-xs font-semibold bg-[#172030] hover:bg-[#1E2A3F] text-amber-300 border border-amber-400/35 transition-colors"
         >
           <Download className="w-3.5 h-3.5" />
-          Scarica aerotrack_mouse_bridge.py
+          Scarica aerotrack_local.py (v3 Anti-Wobble)
         </button>
 
         <div className="flex items-center justify-between gap-2 px-2.5 py-2 bg-[#090C11] border border-[#1E2736] rounded font-mono text-[10px] text-slate-300">
           <span className="truncate">
-            pip install websockets &amp;&amp; python aerotrack_mouse_bridge.py
+            python aerotrack_local.py
           </span>
           <button
             type="button"
@@ -497,10 +600,7 @@ export function MouseBridgePanel({
         <div className="flex items-start gap-2 text-[11px] text-slate-500 leading-snug pt-0.5">
           <ShieldAlert className="w-3.5 h-3.5 text-slate-400 shrink-0 mt-0.5" />
           <span>
-            Usa in giochi single-player, simulatori o test di accessibilità. Premi{" "}
-            <span className="font-mono text-slate-300">F8</span> su Windows o{" "}
-            <span className="font-mono text-slate-300">Ctrl+C</span> per fermare
-            subito l'input mouse.
+            Consigliato per i giochi: avviando <span className="font-mono text-slate-300">python aerotrack_local.py</span> si apre automaticamente <span className="font-mono text-slate-300">http://127.0.0.1:8765</span> con controllo mouse OS diretto e zero blocchi del browser. Premi <span className="font-mono text-slate-300">F8</span> per pausa rapida.
           </span>
         </div>
       </section>
