@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { Download, FileSpreadsheet, RotateCcw } from "lucide-react";
+import { Download, FileSpreadsheet, FolderPlus, RotateCcw, Trash2 } from "lucide-react";
 import {
   computeSessionSummary,
   exportSessionToCsv,
@@ -13,11 +13,18 @@ import {
   type TrackingEventKind,
   type TrackingSessionState,
 } from "../engine/trackingLog";
+import {
+  savedSessionToTrackingState,
+  type SavedSessionRecord,
+} from "../engine/profileStore";
 
 interface TrackingLogPanelProps {
   session: TrackingSessionState;
+  archivedSessions: SavedSessionRecord[];
   windowMinutes: LogWindowMinutes;
   onChangeWindowMinutes: (w: LogWindowMinutes) => void;
+  onStartNewSession: () => void;
+  onDeleteArchivedSession: (sessionId: string) => void;
   onResetLog: () => void;
 }
 
@@ -53,12 +60,32 @@ function triggerDownload(content: string, filename: string, mime: string) {
 }
 
 export function TrackingLogPanel({
-  session,
+  session: liveSession,
+  archivedSessions,
   windowMinutes,
   onChangeWindowMinutes,
+  onStartNewSession,
+  onDeleteArchivedSession,
   onResetLog,
 }: TrackingLogPanelProps) {
   const [eventFilter, setEventFilter] = useState<EventFilter>("all");
+  const [selectedSessionId, setSelectedSessionId] = useState<string>("live");
+
+  const activeArchived = useMemo(
+    () =>
+      selectedSessionId === "live"
+        ? null
+        : archivedSessions.find((s) => s.sessionId === selectedSessionId) ?? null,
+    [archivedSessions, selectedSessionId]
+  );
+
+  const session = useMemo(
+    () =>
+      activeArchived ? savedSessionToTrackingState(activeArchived) : liveSession,
+    [activeArchived, liveSession]
+  );
+
+  const isViewingArchived = Boolean(activeArchived);
 
   const refNow =
     session.samples.length > 0
@@ -126,10 +153,24 @@ export function TrackingLogPanel({
     .map((s, i) => `${i === 0 ? "M" : "L"}${mapX(i).toFixed(1)},${mapScaleY(s.scaleRatio).toFixed(1)}`)
     .join(" ");
 
+  const safeSlug = `${session.profileName}-${session.sessionName}`
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-|-$/g, "")
+    .slice(0, 42);
+
   const handleExportCsv = () => {
-    const csv = exportSessionToCsv(windowedSamples, windowedEvents);
+    const csv = exportSessionToCsv(windowedSamples, windowedEvents, {
+      profileName: session.profileName,
+      appName: session.appName,
+      sessionName: session.sessionName,
+    });
     const suffix = windowMinutes === 0 ? "all" : `${windowMinutes}m`;
-    triggerDownload(csv, `aerotrack-log-${suffix}.csv`, "text/csv;charset=utf-8");
+    triggerDownload(
+      csv,
+      `aerotrack-${safeSlug || "session"}-${suffix}.csv`,
+      "text/csv;charset=utf-8"
+    );
   };
 
   const handleExportJson = () => {
@@ -140,21 +181,73 @@ export function TrackingLogPanel({
     const suffix = windowMinutes === 0 ? "all" : `${windowMinutes}m`;
     triggerDownload(
       json,
-      `aerotrack-log-${suffix}.json`,
+      `aerotrack-${safeSlug || "session"}-${suffix}.json`,
       "application/json;charset=utf-8"
     );
   };
 
   return (
     <div className="flex flex-col gap-4 text-sm">
-      {/* Header + Multi-Minute Time Window Selector */}
+      {/* Header + Separated Per-Session Selector + Multi-Minute Time Window */}
       <section className="flex flex-col gap-2.5 pb-3.5 border-b border-[#1E2736]">
         <div className="flex items-center justify-between gap-2">
           <h2 className="text-xs font-semibold text-slate-300 tracking-tight">
-            Log Metadati &amp; Grafico
+            Log Separati per Sessione
           </h2>
           <span className="font-mono text-[11px] tabular-nums text-slate-400">
-            {formatElapsedTime(summary.durationSec)} · {summary.sampleCount} campioni
+            {formatElapsedTime(summary.durationSec)} · {summary.sampleCount} camp.
+          </span>
+        </div>
+
+        <div className="flex items-center gap-1.5">
+          <select
+            aria-label="Seleziona sessione log"
+            value={isViewingArchived ? activeArchived!.sessionId : "live"}
+            onChange={(e) => setSelectedSessionId(e.target.value)}
+            className="flex-1 min-w-0 px-2 py-1.5 text-[11px] font-medium bg-[#0D1118] border border-[#243044] rounded-md text-slate-100 focus:outline-none focus:border-amber-400/70"
+          >
+            <option value="live">
+              ● Live — {liveSession.profileName} ({liveSession.sessionName})
+            </option>
+            {archivedSessions.map((rec) => (
+              <option key={rec.sessionId} value={rec.sessionId}>
+                [{rec.profileName}] {rec.sessionName} · {formatElapsedTime(rec.summary.durationSec)} · {rec.summary.lockPercent}%
+              </option>
+            ))}
+          </select>
+
+          {isViewingArchived ? (
+            <button
+              type="button"
+              onClick={() => {
+                onDeleteArchivedSession(activeArchived!.sessionId);
+                setSelectedSessionId("live");
+              }}
+              aria-label="Elimina sessione archiviata"
+              title="Elimina questa sessione dal registro"
+              className="p-1.5 text-slate-400 hover:text-rose-400 bg-[#0D1118] hover:bg-rose-500/10 border border-[#243044] rounded-md transition-colors"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={onStartNewSession}
+              title="Archivia il log attuale e inizia una nuova sessione separata"
+              className="inline-flex items-center gap-1 px-2 py-1.5 text-[11px] font-semibold text-amber-300 bg-[#0D1118] hover:bg-[#1A2232] border border-[#243044] rounded-md transition-colors whitespace-nowrap"
+            >
+              <FolderPlus className="w-3.5 h-3.5" />
+              Nuova
+            </button>
+          )}
+        </div>
+
+        <div className="flex items-center justify-between text-[10.5px] font-mono text-slate-400">
+          <span className="truncate">
+            Profilo: <strong className="text-slate-200">{session.profileName}</strong> · {session.appName}
+          </span>
+          <span className="shrink-0 text-slate-500">
+            {archivedSessions.length} arch.
           </span>
         </div>
 
@@ -424,12 +517,23 @@ export function TrackingLogPanel({
           </button>
           <button
             type="button"
-            onClick={onResetLog}
-            disabled={session.samples.length === 0 && session.events.length === 0}
+            onClick={
+              isViewingArchived
+                ? () => {
+                    onDeleteArchivedSession(activeArchived!.sessionId);
+                    setSelectedSessionId("live");
+                  }
+                : onResetLog
+            }
+            disabled={
+              !isViewingArchived &&
+              session.samples.length === 0 &&
+              session.events.length === 0
+            }
             className="inline-flex items-center justify-center gap-1 py-1.5 px-2 text-[11px] font-semibold rounded-md border border-[#1E2736] bg-[#0D1118] hover:bg-[#161E2C] text-slate-300 disabled:opacity-40 transition-colors"
           >
             <RotateCcw className="w-3.5 h-3.5 shrink-0" />
-            Azzera
+            {isViewingArchived ? "Elimina" : "Azzera"}
           </button>
         </div>
       </section>

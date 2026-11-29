@@ -200,7 +200,20 @@ export interface TrackingMetadataEvent {
   speedPxPerSec: number;
 }
 
+export interface TrackingSessionContext {
+  sessionId?: string;
+  sessionName?: string;
+  profileId?: string;
+  profileName?: string;
+  appName?: string;
+}
+
 export interface TrackingSessionState {
+  sessionId: string;
+  sessionName: string;
+  profileId: string;
+  profileName: string;
+  appName: string;
   startedAt: number;
   samples: TrackingLogSample[];
   events: TrackingMetadataEvent[];
@@ -237,8 +250,22 @@ export const MAX_SESSION_SAMPLES = 3600; // Up to 30 min at 2Hz
 export const MAX_SESSION_EVENTS = 400;
 const SAMPLE_INTERVAL_MS = 450;
 
-export function createTrackingSession(nowMs = Date.now()): TrackingSessionState {
+export function createTrackingSession(
+  nowMs = Date.now(),
+  context: TrackingSessionContext = {}
+): TrackingSessionState {
+  const d = new Date(nowMs);
+  const hh = d.getHours().toString().padStart(2, "0");
+  const mm = d.getMinutes().toString().padStart(2, "0");
+  const defaultSessionName = `Sessione ${hh}:${mm}`;
   return {
+    sessionId:
+      context.sessionId ??
+      `sess-${nowMs}-${Math.floor(Math.random() * 10000)}`,
+    sessionName: context.sessionName ?? defaultSessionName,
+    profileId: context.profileId ?? "default",
+    profileName: context.profileName ?? "Profilo Predefinito",
+    appName: context.appName ?? "Generico",
     startedAt: nowMs,
     samples: [],
     events: [],
@@ -249,6 +276,57 @@ export function createTrackingSession(nowMs = Date.now()): TrackingSessionState 
     prevCorrectionCount: 0,
     prevLabel: "",
     eventSeq: 0,
+  };
+}
+
+/**
+ * Appends a manual/system metadata event (e.g. Profile Saved, Profile Loaded, New Session Started)
+ * directly to the active session log so every profile/session action is auditable per session.
+ */
+export function appendSessionMetadataEvent(
+  prev: TrackingSessionState,
+  kind: TrackingEventKind,
+  boxStateCode: TrackingBoxStateCode,
+  title: string,
+  detail: string,
+  meta: {
+    confidence?: number;
+    scaleRatio?: number;
+    poseLabel?: string;
+    memoryCount?: number;
+    targetX?: number;
+    targetY?: number;
+    speedPxPerSec?: number;
+  } = {},
+  nowMs = Date.now()
+): TrackingSessionState {
+  const elapsedSec = Math.max(0, (nowMs - prev.startedAt) / 1000);
+  const nextSeq = prev.eventSeq + 1;
+  const ev: TrackingMetadataEvent = {
+    id: `ev-${nextSeq}-${nowMs}`,
+    ts: nowMs,
+    elapsedSec: Number(elapsedSec.toFixed(1)),
+    timeLabel: formatElapsedTime(elapsedSec),
+    kind,
+    boxStateCode,
+    title,
+    detail,
+    confidence: meta.confidence ?? 0,
+    scaleRatio: meta.scaleRatio ?? 1,
+    poseLabel: meta.poseLabel ?? "--",
+    memoryCount: meta.memoryCount ?? prev.prevMemoryCount,
+    targetX: meta.targetX ?? 0.5,
+    targetY: meta.targetY ?? 0.5,
+    speedPxPerSec: meta.speedPxPerSec ?? 0,
+  };
+  const nextEvents =
+    prev.events.length >= MAX_SESSION_EVENTS
+      ? [...prev.events.slice(prev.events.length - MAX_SESSION_EVENTS + 1), ev]
+      : [...prev.events, ev];
+  return {
+    ...prev,
+    events: nextEvents,
+    eventSeq: nextSeq,
   };
 }
 
@@ -449,7 +527,7 @@ export function ingestTelemetrySnapshot(
   }
 
   return {
-    startedAt: prev.startedAt,
+    ...prev,
     samples: nextSamples,
     events: nextEvents,
     lastSampleTs: nextLastSampleTs,
@@ -585,7 +663,8 @@ export function computeSessionSummary(
  */
 export function exportSessionToCsv(
   samples: TrackingLogSample[],
-  events: TrackingMetadataEvent[]
+  events: TrackingMetadataEvent[],
+  context?: { sessionName?: string; profileName?: string; appName?: string }
 ): string {
   const esc = (v: string | number) => {
     const s = String(v);
@@ -594,13 +673,20 @@ export function exportSessionToCsv(
       : s;
   };
 
+  const pName = context?.profileName ?? "";
+  const aName = context?.appName ?? "";
+  const sName = context?.sessionName ?? "";
+
   const lines: string[] = [
-    "record_type,timestamp_iso,elapsed_sec,status,box_state,confidence_pct,peak_margin_pct,scale_ratio,depth_trend,speed_px_s,pan_deg,tilt_deg,memory_views,target_x,target_y,event_kind,title,detail",
+    "profile_name,app_name,session_name,record_type,timestamp_iso,elapsed_sec,status,box_state,confidence_pct,peak_margin_pct,scale_ratio,depth_trend,speed_px_s,pan_deg,tilt_deg,memory_views,target_x,target_y,event_kind,title,detail",
   ];
 
   for (const s of samples) {
     lines.push(
       [
+        pName,
+        aName,
+        sName,
         "sample",
         new Date(s.ts).toISOString(),
         s.elapsedSec.toFixed(1),
@@ -628,6 +714,9 @@ export function exportSessionToCsv(
   for (const e of events) {
     lines.push(
       [
+        pName,
+        aName,
+        sName,
         "event",
         new Date(e.ts).toISOString(),
         e.elapsedSec.toFixed(1),
@@ -665,6 +754,11 @@ export function exportSessionToJson(
   return JSON.stringify(
     {
       exportedAt: new Date().toISOString(),
+      sessionId: session.sessionId,
+      sessionName: session.sessionName,
+      profileId: session.profileId,
+      profileName: session.profileName,
+      appName: session.appName,
       startedAt: new Date(session.startedAt).toISOString(),
       summary,
       events: session.events,

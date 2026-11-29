@@ -38,16 +38,32 @@ import {
 import { AiVisionPanel } from "./components/AiVisionPanel";
 import { VoiceDirectorPanel } from "./components/VoiceDirectorPanel";
 import { TrackingLogPanel } from "./components/TrackingLogPanel";
+import { ProfileSessionBar } from "./components/ProfileSessionBar";
 import {
   GimbalTelemetryChart,
   type TelemetryPoint,
 } from "./components/GimbalTelemetryChart";
 import {
+  appendSessionMetadataEvent,
   createTrackingSession,
   ingestTelemetrySnapshot,
   type LogWindowMinutes,
   type TrackingSessionState,
 } from "./engine/trackingLog";
+import {
+  archiveSessionInStore,
+  createNewProfileInStore,
+  deleteArchivedSessionFromStore,
+  deleteProfileFromStore,
+  exportProfileBundleJson,
+  extractProfileKnowledge,
+  getActiveProfile,
+  importProfileBundleJson,
+  loadProfileStoreFromStorage,
+  persistProfileStoreToStorage,
+  saveActiveProfileInStore,
+  type ProfileStoreState,
+} from "./engine/profileStore";
 import type {
   AiDetectedTarget,
   InputSource,
@@ -86,9 +102,15 @@ export default function App() {
   const [scene, setScene] = useState<DemoSceneId>("coastal");
   const [inspectorTab, setInspectorTab] = useState<InspectorTab>("gimbal");
 
-  const [gimbalConfig, setGimbalConfig] = useState<GimbalConfig>(
-    DEFAULT_GIMBAL_CONFIG
+  const [profileStore, setProfileStore] = useState<ProfileStoreState>(() =>
+    loadProfileStoreFromStorage()
   );
+  const activeProfile = getActiveProfile(profileStore);
+
+  const [gimbalConfig, setGimbalConfig] = useState<GimbalConfig>(() => ({
+    ...DEFAULT_GIMBAL_CONFIG,
+    ...activeProfile.gimbalConfig,
+  }));
   const [magneticCursor, setMagneticCursor] = useState(true);
   const [showThirdsGrid, setShowThirdsGrid] = useState(true);
   const [showPipRadar, setShowPipRadar] = useState(true);
@@ -100,7 +122,12 @@ export default function App() {
     () => Array.from({ length: 24 }, () => ({ panDeg: 0, tiltDeg: 0, confidence: 0 }))
   );
   const [trackingSession, setTrackingSession] = useState<TrackingSessionState>(
-    () => createTrackingSession()
+    () =>
+      createTrackingSession(Date.now(), {
+        profileId: activeProfile.id,
+        profileName: activeProfile.name,
+        appName: activeProfile.appName,
+      })
   );
   const [logWindowMinutes, setLogWindowMinutes] =
     useState<LogWindowMinutes>(5);
@@ -113,11 +140,15 @@ export default function App() {
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
 
   // Local OS Mouse Bridge state & low-latency WebSocket refs
-  const [mouseConfig, setMouseConfig] = useState<MouseBridgeConfig>(
-    DEFAULT_MOUSE_BRIDGE_CONFIG
-  );
-  const mouseConfigRef = useRef<MouseBridgeConfig>(DEFAULT_MOUSE_BRIDGE_CONFIG);
+  const [mouseConfig, setMouseConfig] = useState<MouseBridgeConfig>(() => ({
+    ...DEFAULT_MOUSE_BRIDGE_CONFIG,
+    ...activeProfile.mouseConfig,
+    armed: false,
+  }));
+  const mouseConfigRef = useRef<MouseBridgeConfig>(mouseConfig);
   mouseConfigRef.current = mouseConfig;
+  const trackingSessionRef = useRef<TrackingSessionState>(trackingSession);
+  trackingSessionRef.current = trackingSession;
 
   const [bridgeState, setBridgeState] =
     useState<BridgeConnectionState>("disconnected");
@@ -148,6 +179,33 @@ export default function App() {
     pausedByF8: bridgePausedByF8,
   };
 
+  // Persist profile store cleanly to localStorage whenever updated
+  useEffect(() => {
+    persistProfileStoreToStorage(profileStore);
+  }, [profileStore]);
+
+  // Hydrate tracker with active saved profile knowledge once on initial mount
+  const hydratedProfileRef = useRef(false);
+  useEffect(() => {
+    if (hydratedProfileRef.current) return;
+    hydratedProfileRef.current = true;
+    if (activeProfile.views.length > 0 || activeProfile.negatives.length > 0) {
+      viewportRef.current?.loadTrackerKnowledge(
+        extractProfileKnowledge(activeProfile)
+      );
+      setTrackingSession((prev) =>
+        appendSessionMetadataEvent(
+          prev,
+          "info",
+          "learning",
+          `Profilo Ripristinato: ${activeProfile.name}`,
+          `${activeProfile.views.length} viste e ${activeProfile.negatives.length} impostori caricati automaticamente`,
+          { memoryCount: activeProfile.views.length }
+        )
+      );
+    }
+  }, [activeProfile]);
+
   // Clean up object URLs on unmount
   useEffect(() => {
     return () => {
@@ -159,7 +217,7 @@ export default function App() {
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement | null)?.tagName;
-      if (tag === "INPUT" || tag === "TEXTAREA") return;
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
       if (e.key === "Escape") {
         viewportRef.current?.unlockTarget();
       } else if (e.key === "r" || e.key === "R") {
@@ -176,6 +234,261 @@ export default function App() {
       setStatusNotice((curr) => (curr === msg ? null : curr));
     }, 4500);
   }, []);
+
+  const handleSaveProfile = useCallback(() => {
+    const knowledge = viewportRef.current?.exportTrackerKnowledge();
+    if (!knowledge) return;
+    setProfileStore((prev) =>
+      saveActiveProfileInStore(prev, knowledge, gimbalConfig, mouseConfig)
+    );
+    setTrackingSession((prev) =>
+      appendSessionMetadataEvent(
+        prev,
+        "learning",
+        "learning",
+        `Profilo Salvato: ${activeProfile.name}`,
+        `${knowledge.memoryBank.length} viste, ${knowledge.negativeBank.length} impostori, ${knowledge.correctionCount} correzioni`,
+        { memoryCount: knowledge.memoryBank.length }
+      )
+    );
+    showNotice(
+      `Profilo "${activeProfile.name}" salvato (${knowledge.memoryBank.length} viste · ${knowledge.negativeBank.length} impostori).`
+    );
+  }, [activeProfile.name, gimbalConfig, mouseConfig, showNotice]);
+
+  const handleSelectProfile = useCallback(
+    (nextProfileId: string) => {
+      if (nextProfileId === profileStore.activeProfileId) return;
+      const target = profileStore.profiles.find((p) => p.id === nextProfileId);
+      if (!target) return;
+
+      const outgoingKnowledge = viewportRef.current?.exportTrackerKnowledge();
+      const outgoingSession = trackingSessionRef.current;
+
+      setProfileStore((prev) => {
+        let next = outgoingKnowledge
+          ? saveActiveProfileInStore(
+              prev,
+              outgoingKnowledge,
+              gimbalConfig,
+              mouseConfig
+            )
+          : prev;
+        next = archiveSessionInStore(next, outgoingSession);
+        return { ...next, activeProfileId: target.id };
+      });
+
+      const knowledge = extractProfileKnowledge(target);
+      viewportRef.current?.loadTrackerKnowledge(knowledge);
+      setGimbalConfig({ ...DEFAULT_GIMBAL_CONFIG, ...target.gimbalConfig });
+      setMouseConfig({
+        ...DEFAULT_MOUSE_BRIDGE_CONFIG,
+        ...target.mouseConfig,
+        armed: false,
+      });
+      setCorrectionMode(false);
+
+      const fresh = appendSessionMetadataEvent(
+        createTrackingSession(Date.now(), {
+          profileId: target.id,
+          profileName: target.name,
+          appName: target.appName,
+        }),
+        "info",
+        "learning",
+        `Profilo Caricato: ${target.name}`,
+        `Ripristinate ${target.views.length} viste e ${target.negatives.length} impostori bloccati (${target.appName})`,
+        { memoryCount: target.views.length }
+      );
+      setTrackingSession(fresh);
+      showNotice(
+        `Profilo "${target.name}" caricato (${target.views.length} viste · ${target.negatives.length} impostori).`
+      );
+    },
+    [gimbalConfig, mouseConfig, profileStore.activeProfileId, profileStore.profiles, showNotice]
+  );
+
+  const handleCreateProfile = useCallback(
+    (name: string, appName: string) => {
+      const outgoingKnowledge = viewportRef.current?.exportTrackerKnowledge();
+      const outgoingSession = trackingSessionRef.current;
+      let createdId = "";
+      let createdName = name;
+      let createdApp = appName;
+
+      setProfileStore((prev) => {
+        let base = outgoingKnowledge
+          ? saveActiveProfileInStore(
+              prev,
+              outgoingKnowledge,
+              gimbalConfig,
+              mouseConfig
+            )
+          : prev;
+        base = archiveSessionInStore(base, outgoingSession);
+        const res = createNewProfileInStore(base, {
+          name,
+          appName,
+          gimbalConfig,
+          mouseConfig: { ...mouseConfig, armed: false },
+        });
+        createdId = res.profile.id;
+        createdName = res.profile.name;
+        createdApp = res.profile.appName;
+        return res.store;
+      });
+
+      viewportRef.current?.loadTrackerKnowledge(null);
+      setCorrectionMode(false);
+      setAiTargets([]);
+
+      const fresh = appendSessionMetadataEvent(
+        createTrackingSession(Date.now(), {
+          profileId: createdId || `prof-${Date.now()}`,
+          profileName: createdName,
+          appName: createdApp,
+        }),
+        "info",
+        "idle",
+        `Nuovo Profilo & Sessione: ${createdName}`,
+        `Memoria azzerata per nuovo soggetto su ${createdApp} (sessione precedente archiviata)`,
+        { memoryCount: 0 }
+      );
+      setTrackingSession(fresh);
+      showNotice(
+        `Creato profilo "${createdName}" con nuova sessione separata.`
+      );
+    },
+    [gimbalConfig, mouseConfig, showNotice]
+  );
+
+  const handleStartNewSessionSameProfile = useCallback(() => {
+    const outgoingSession = trackingSessionRef.current;
+    const knowledge = viewportRef.current?.exportTrackerKnowledge();
+
+    setProfileStore((prev) => {
+      let next = knowledge
+        ? saveActiveProfileInStore(prev, knowledge, gimbalConfig, mouseConfig)
+        : prev;
+      return archiveSessionInStore(next, outgoingSession);
+    });
+
+    const fresh = appendSessionMetadataEvent(
+      createTrackingSession(Date.now(), {
+        profileId: activeProfile.id,
+        profileName: activeProfile.name,
+        appName: activeProfile.appName,
+      }),
+      "info",
+      "idle",
+      `Nuova Sessione Avviata (${activeProfile.name})`,
+      `Sessione precedente archiviata · memoria profilo mantenuta (${knowledge?.memoryBank.length ?? 0} viste)`,
+      { memoryCount: knowledge?.memoryBank.length ?? 0 }
+    );
+    setTrackingSession(fresh);
+    showNotice("Sessione precedente salvata nel log e nuova sessione avviata.");
+  }, [activeProfile.appName, activeProfile.id, activeProfile.name, gimbalConfig, mouseConfig, showNotice]);
+
+  const handleDeleteProfile = useCallback(
+    (profileId: string) => {
+      const nextStore = deleteProfileFromStore(profileStore, profileId);
+      const nextActive = getActiveProfile(nextStore);
+      setProfileStore(nextStore);
+      viewportRef.current?.loadTrackerKnowledge(
+        extractProfileKnowledge(nextActive)
+      );
+      setGimbalConfig({ ...DEFAULT_GIMBAL_CONFIG, ...nextActive.gimbalConfig });
+      setMouseConfig({
+        ...DEFAULT_MOUSE_BRIDGE_CONFIG,
+        ...nextActive.mouseConfig,
+        armed: false,
+      });
+      setTrackingSession(
+        createTrackingSession(Date.now(), {
+          profileId: nextActive.id,
+          profileName: nextActive.name,
+          appName: nextActive.appName,
+        })
+      );
+      showNotice(`Profilo eliminato. Attivo: "${nextActive.name}".`);
+    },
+    [profileStore, showNotice]
+  );
+
+  const handleExportProfile = useCallback(() => {
+    const knowledge = viewportRef.current?.exportTrackerKnowledge();
+    const updatedStore = knowledge
+      ? saveActiveProfileInStore(
+          profileStore,
+          knowledge,
+          gimbalConfig,
+          mouseConfig
+        )
+      : profileStore;
+    const prof = getActiveProfile(updatedStore);
+    const json = exportProfileBundleJson(prof, updatedStore.archivedSessions);
+    const slug = prof.name
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-|-$/g, "")
+      .slice(0, 36);
+    const blob = new Blob([json], { type: "application/json;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `aerotrack-profilo-${slug || "salvato"}.json`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    showNotice(`Profilo "${prof.name}" esportato in JSON.`);
+  }, [gimbalConfig, mouseConfig, profileStore, showNotice]);
+
+  const handleImportProfileFile = useCallback(
+    (file: File) => {
+      const reader = new FileReader();
+      reader.onload = () => {
+        const text = typeof reader.result === "string" ? reader.result : "";
+        const imported = importProfileBundleJson(text, profileStore);
+        if (!imported) {
+          showNotice("File profilo JSON non valido.");
+          return;
+        }
+        const archived = archiveSessionInStore(
+          imported.store,
+          trackingSessionRef.current
+        );
+        setProfileStore(archived);
+        const prof = imported.importedProfile;
+        viewportRef.current?.loadTrackerKnowledge(
+          extractProfileKnowledge(prof)
+        );
+        setGimbalConfig({ ...DEFAULT_GIMBAL_CONFIG, ...prof.gimbalConfig });
+        setMouseConfig({
+          ...DEFAULT_MOUSE_BRIDGE_CONFIG,
+          ...prof.mouseConfig,
+          armed: false,
+        });
+        setTrackingSession(
+          appendSessionMetadataEvent(
+            createTrackingSession(Date.now(), {
+              profileId: prof.id,
+              profileName: prof.name,
+              appName: prof.appName,
+            }),
+            "learning",
+            "learning",
+            `Profilo Importato: ${prof.name}`,
+            `${prof.views.length} viste e ${prof.negatives.length} impostori caricati da file`,
+            { memoryCount: prof.views.length }
+          )
+        );
+        showNotice(`Profilo "${prof.name}" importato con successo.`);
+      };
+      reader.readAsText(file);
+    },
+    [profileStore, showNotice]
+  );
 
   const handleDisconnectBridge = useCallback(() => {
     bridgeConnectedRef.current = false;
@@ -547,8 +860,19 @@ export default function App() {
             correctionMode={correctionMode}
             onCorrectionApplied={(negCount, corrCount) => {
               setCorrectionMode(false);
+              const knowledge = viewportRef.current?.exportTrackerKnowledge();
+              if (knowledge) {
+                setProfileStore((prev) =>
+                  saveActiveProfileInStore(
+                    prev,
+                    knowledge,
+                    gimbalConfig,
+                    mouseConfig
+                  )
+                );
+              }
               showNotice(
-                `Correzione #${corrCount} applicata: soggetto riagganciato e impostore memorizzato (${negCount}/12).`
+                `Correzione #${corrCount} salvata nel profilo "${activeProfile.name}": impostore bloccato (${negCount}/12).`
               );
             }}
             aiTargets={aiTargets}
@@ -602,6 +926,23 @@ export default function App() {
           aria-label="Controlli Gimbal e AI"
           className="w-full lg:w-[360px] shrink-0 flex flex-col bg-[#111620] border border-[#1E2736] rounded-lg overflow-hidden"
         >
+          {/* Persistent Profile & Separated Session Switcher Bar */}
+          <ProfileSessionBar
+            profiles={profileStore.profiles}
+            activeProfile={activeProfile}
+            currentSessionName={trackingSession.sessionName}
+            archivedSessionCount={profileStore.archivedSessions.length}
+            liveViewCount={telemetry.memorizedViews.length}
+            liveNegativeCount={telemetry.negativeCount ?? 0}
+            onSelectProfile={handleSelectProfile}
+            onSaveProfile={handleSaveProfile}
+            onCreateProfile={handleCreateProfile}
+            onNewSessionSameProfile={handleStartNewSessionSameProfile}
+            onDeleteProfile={handleDeleteProfile}
+            onExportProfile={handleExportProfile}
+            onImportProfileFile={handleImportProfileFile}
+          />
+
           {/* Inspector Segmented Tabs */}
           <div
             role="tablist"
@@ -749,11 +1090,25 @@ export default function App() {
             {inspectorTab === "log" && (
               <TrackingLogPanel
                 session={trackingSession}
+                archivedSessions={profileStore.archivedSessions}
                 windowMinutes={logWindowMinutes}
                 onChangeWindowMinutes={setLogWindowMinutes}
+                onStartNewSession={handleStartNewSessionSameProfile}
+                onDeleteArchivedSession={(sessionId) => {
+                  setProfileStore((prev) =>
+                    deleteArchivedSessionFromStore(prev, sessionId)
+                  );
+                  showNotice("Sessione archiviata eliminata dal registro.");
+                }}
                 onResetLog={() => {
-                  setTrackingSession(createTrackingSession());
-                  showNotice("Log sessione e storico grafico azzerati.");
+                  setTrackingSession(
+                    createTrackingSession(Date.now(), {
+                      profileId: activeProfile.id,
+                      profileName: activeProfile.name,
+                      appName: activeProfile.appName,
+                    })
+                  );
+                  showNotice("Log della sessione corrente azzerato.");
                 }}
               />
             )}

@@ -394,7 +394,7 @@ function buildStandaloneLocalHtml(): string {
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width,initial-scale=1" />
-<title>AeroTrack Locale v6 — Anti-Errore, Tasti In-Game &amp; Mouse OS</title>
+<title>AeroTrack Locale v7 — Profili, Sessioni, Anti-Errore &amp; Tasti In-Game</title>
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
   body { background: #090C11; color: #F1F5F9; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; min-height: 100vh; display: flex; flex-direction: column; }
@@ -468,12 +468,18 @@ function buildStandaloneLocalHtml(): string {
   .ev-top { display: flex; justify-content: space-between; gap: 6px; font-weight: 600; color: #F1F5F9; }
   .ev-meta { font-size: 10px; color: #64748B; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; }
   .grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+  select, input[type=text] { font: inherit; font-size: 11.5px; padding: 5px 8px; border-radius: 6px; border: 1px solid #243044; background: #0D1118; color: #F1F5F9; outline: none; min-width: 0; }
+  select:focus, input[type=text]:focus { border-color: #F59E0B; }
+  .prof-bar { display: flex; flex-direction: column; gap: 7px; padding-bottom: 10px; border-bottom: 1px solid #1E2736; }
+  .prof-row { display: flex; gap: 6px; align-items: center; }
+  .prof-form { display: flex; flex-direction: column; gap: 6px; padding: 8px; background: #0B0F17; border: 1px solid rgba(245,158,11,0.4); border-radius: 6px; }
+  .prof-form.hidden { display: none; }
   @media (max-width: 960px) { main { flex-direction: column; } aside { width: 100%; max-height: none; } }
 </style>
 </head>
 <body>
 <header>
-  <div class="brand">AeroTrack Locale · v6 Anti-Errore &amp; Tasti In-Game</div>
+  <div class="brand">AeroTrack Locale · v7 Profili, Sessioni &amp; Tasti In-Game</div>
   <div id="bridgeStatus" class="badge">Bridge Attivo · Tasti In-Game ON</div>
 </header>
 <main>
@@ -482,7 +488,7 @@ function buildStandaloneLocalHtml(): string {
       <canvas id="view" width="1280" height="720"></canvas>
       <div id="overlay" class="overlay">
         <h2>Seleziona la finestra del gioco o lo schermo</h2>
-        <p>Motore v6 Anti-Salto Impostori: blacklist automatica degli errori, correzione istantanea da dentro il gioco senza Alt-Tab (F9 cursore · F10 centro 3D · Mouse4 · F7 blocca impostore) con apprendimento continuo.</p>
+        <p>Motore v7 con Profili salvati su PC (viste, foto e impostori bloccati), log separati per ogni sessione e correzione istantanea da dentro il gioco senza Alt-Tab (F9 · F10 · Mouse4 · F7).</p>
         <div class="btn-row">
           <button id="btnStartOverlay" class="primary">Seleziona Gioco / Schermo</button>
           <button id="btnPhotoOverlay" class="sky">Carica Foto Soggetto</button>
@@ -515,6 +521,37 @@ function buildStandaloneLocalHtml(): string {
   </section>
 
   <aside>
+    <div class="prof-bar" id="profBar">
+      <div class="sec-head">
+        <span>Profili &amp; Sessioni (Salvati su PC)</span>
+        <div class="btn-row" style="gap:4px">
+          <button id="btnNewSessSame" style="padding:2px 6px;font-size:10px" title="Archivia log attuale e avvia nuova sessione sullo stesso profilo">Nuova Sess.</button>
+          <button id="btnProfExp" style="padding:2px 6px;font-size:10px" title="Esporta profilo in JSON">Esp.</button>
+          <button id="btnProfImp" style="padding:2px 6px;font-size:10px" title="Importa profilo da JSON">Imp.</button>
+          <button id="btnProfDel" class="danger" style="padding:2px 6px;font-size:10px" title="Elimina profilo attivo" disabled>Elim.</button>
+        </div>
+      </div>
+      <div class="prof-row">
+        <select id="profSelect" aria-label="Profilo attivo" style="flex:1"></select>
+        <button id="btnProfSave" class="emerald" style="padding:5px 9px">Salva</button>
+        <button id="btnProfNewToggle" style="padding:5px 9px;color:#FCD34D">Nuovo</button>
+      </div>
+      <div class="sec-head" style="font-size:10.5px;color:#94A3B8;font-weight:400">
+        <span id="profMeta" class="mono" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">Profilo Predefinito · Sessione Live</span>
+        <span id="profDiskStatus" class="mono" style="color:#10B981">PC OK</span>
+      </div>
+      <form id="profCreateForm" class="prof-form hidden">
+        <span style="font-size:11px;font-weight:600;color:#FCD34D">Nuovo Profilo &amp; Sessione Separata</span>
+        <input id="inpProfName" type="text" placeholder="Nome profilo (es. Gioco FPS - Boss)" required />
+        <input id="inpProfApp" type="text" placeholder="Gioco / App (es. Valorant, Fortnite)" />
+        <div class="prof-row">
+          <button type="submit" class="primary" style="flex:1">Crea Profilo &amp; Avvia</button>
+          <button id="btnProfCancel" type="button">Annulla</button>
+        </div>
+      </form>
+      <input id="fileImportProf" type="file" accept=".json,application/json" style="display:none" />
+    </div>
+
     <div class="tabs" role="tablist">
       <button id="tabCtrl" class="active" role="tab" aria-selected="true">Controllo &amp; AI</button>
       <button id="tabLog" role="tab" aria-selected="false">Log &amp; Grafico</button>
@@ -523,7 +560,7 @@ function buildStandaloneLocalHtml(): string {
     <div id="paneCtrl" class="tab-pane" style="display:flex;flex-direction:column;gap:11px">
       <div class="sec">
         <div class="sec-head">
-          <span>Telemetria v6</span>
+          <span>Telemetria v7</span>
           <span id="statusText" class="mono" style="color:#94A3B8">Pronto</span>
         </div>
         <div class="grid2">
@@ -620,9 +657,15 @@ function buildStandaloneLocalHtml(): string {
     <div id="paneLog" class="tab-pane hidden" style="display:none;flex-direction:column;gap:10px">
       <div class="sec">
         <div class="sec-head">
-          <span>Finestra Analisi</span>
+          <span>Sessioni Separate &amp; Finestra</span>
           <span id="logDur" class="mono" style="color:#94A3B8">00:00 · 0 camp.</span>
         </div>
+        <div class="prof-row">
+          <select id="sessSelect" aria-label="Seleziona sessione log" style="flex:1"></select>
+          <button id="btnLogNewSess" style="padding:4px 8px;font-size:11px;color:#FCD34D">Nuova</button>
+          <button id="btnLogDelSess" class="danger" style="padding:4px 7px;font-size:11px;display:none">Elim.</button>
+        </div>
+        <div id="logSessMeta" class="hint mono" style="font-size:10px">Profilo: Profilo Predefinito</div>
         <div class="win-row">
           <button class="win-btn" data-w="1">1 min</button>
           <button class="win-btn active" data-w="5">5 min</button>
@@ -701,9 +744,238 @@ function buildStandaloneLocalHtml(): string {
   let lastCmd = { active: false, engaged: false, nx: 0.5, ny: 0.5, dx: 0, dy: 0 };
   let inFlight = false, pausedF8 = false, userHandOverride = false, bridgeErr = false;
   let photoSeq = 0, learnFlashUntil = 0, hudToast = { text: "", until: 0 };
-  let logWinMin = 5, logFilter = "all";
-  let sess = { start: Date.now(), samples: [], events: [], lastSample: 0, prevStatus: "idle", prevCode: "idle", prevBankLen: 0 };
+  let logWinMin = 5, logFilter = "all", viewSessId = "live";
+  const LOCAL_STORE_KEY = "aerotrack_local_v7_profiles";
+  function makeDefaultProfile(now) {
+    return {
+      id: "profile-default",
+      name: "Profilo Predefinito",
+      appName: "Gioco / Desktop",
+      createdAt: now || Date.now(),
+      updatedAt: now || Date.now(),
+      cfg: { mode: cfg.mode, sens: cfg.sens, smooth: cfg.smooth, dead: cfg.dead, minM: cfg.minM, antiW: cfg.antiW, maxStep: cfg.maxStep, minC: cfg.minC, invY: cfg.invY, useMouse4: cfg.useMouse4, beep: cfg.beep },
+      anchorSize: { w: 0.1, h: 0.1 },
+      views: [],
+      negatives: [],
+      corrCount: 0
+    };
+  }
+  function makeFreshSession(prof) {
+    const now = Date.now(), d = new Date(now);
+    const label = "Sessione " + String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0");
+    return {
+      id: "sess-" + now + "-" + Math.floor(Math.random() * 10000),
+      name: label,
+      profileId: prof ? prof.id : "profile-default",
+      profileName: prof ? prof.name : "Profilo Predefinito",
+      appName: prof ? prof.appName : "Gioco / Desktop",
+      start: now, samples: [], events: [], lastSample: 0,
+      prevStatus: tr ? tr.status : "idle", prevCode: "idle", prevBankLen: tr ? tr.bank.length : 0
+    };
+  }
+  let pStore = { version: 7, activeProfileId: "profile-default", profiles: [makeDefaultProfile()], sessions: [] };
+  let sess = makeFreshSession(pStore.profiles[0]);
+  let saveTimer = null;
   const STATE_HEX = { idle: "#64748B", optimal: "#10B981", warning: "#F59E0B", learning: "#38BDF8", searching: "#F97316", error: "#F43F5E", override: "#A78BFA" };
+
+  function getActiveProf() {
+    return pStore.profiles.find(p => p.id === pStore.activeProfileId) || pStore.profiles[0];
+  }
+  function roundF32(arr, dec) {
+    if (!arr) return [];
+    const m = Math.pow(10, dec || 2), out = new Array(arr.length);
+    for (let i = 0; i < arr.length; i++) out[i] = Math.round(arr[i] * m) / m;
+    return out;
+  }
+  function serSig(s) {
+    if (!s) return null;
+    return {
+      r: roundF32(s.r, 1), g: roundF32(s.g, 1), b: roundF32(s.b, 1),
+      lc: roundF32(s.lc, 2), ln: Math.round((s.ln || 0) * 1000) / 1000,
+      gx: roundF32(s.gx, 2), gy: roundF32(s.gy, 2), gn: Math.round((s.gn || 0) * 1000) / 1000,
+      hist: roundF32(s.hist, 4), dw: roundF32(s.dw, 3),
+      mr: Math.round((s.mr || 0) * 10) / 10, mg: Math.round((s.mg || 0) * 10) / 10, mb: Math.round((s.mb || 0) * 10) / 10,
+      ctxR: roundF32(s.ctxR, 1), ctxG: roundF32(s.ctxG, 1), ctxB: roundF32(s.ctxB, 1)
+    };
+  }
+  function deserSig(d) {
+    if (!d) return null;
+    return {
+      r: Float32Array.from(d.r || []), g: Float32Array.from(d.g || []), b: Float32Array.from(d.b || []),
+      lc: Float32Array.from(d.lc || []), ln: Number(d.ln) || 0,
+      gx: Float32Array.from(d.gx || []), gy: Float32Array.from(d.gy || []), gn: Number(d.gn) || 0,
+      hist: Float32Array.from(d.hist || []), dw: Float32Array.from(d.dw || []),
+      mr: Number(d.mr) || 0, mg: Number(d.mg) || 0, mb: Number(d.mb) || 0,
+      ctxR: d.ctxR && d.ctxR.length ? Float32Array.from(d.ctxR) : null,
+      ctxG: d.ctxG && d.ctxG.length ? Float32Array.from(d.ctxG) : null,
+      ctxB: d.ctxB && d.ctxB.length ? Float32Array.from(d.ctxB) : null
+    };
+  }
+  function serView(v) {
+    return { id: v.id, label: v.label, isAnchor: Boolean(v.isAnchor), isPhoto: Boolean(v.isPhoto), isCorrection: Boolean(v.isCorrection), sig: serSig(v.sig), scale: v.scale || 1, heading: typeof v.heading === "number" ? v.heading : null, hits: v.hits || 1, step: v.step || 0, thumb: v.thumb || "" };
+  }
+  function deserView(v) {
+    return { id: v.id, label: v.label || "Vista", isAnchor: Boolean(v.isAnchor), isPhoto: Boolean(v.isPhoto), isCorrection: Boolean(v.isCorrection), sig: deserSig(v.sig), scale: Number(v.scale) || 1, heading: typeof v.heading === "number" ? v.heading : null, hits: Number(v.hits) || 1, step: Number(v.step) || 0, thumb: v.thumb || "" };
+  }
+  function snapshotActiveProfileToStore() {
+    const prof = getActiveProf();
+    if (!prof) return;
+    prof.updatedAt = Date.now();
+    prof.cfg = { mode: cfg.mode, sens: cfg.sens, smooth: cfg.smooth, dead: cfg.dead, minM: cfg.minM, antiW: cfg.antiW, maxStep: cfg.maxStep, minC: cfg.minC, invY: cfg.invY, useMouse4: cfg.useMouse4, beep: cfg.beep };
+    prof.anchorSize = { w: tr.anchorSize.w || 0.1, h: tr.anchorSize.h || 0.1 };
+    prof.views = tr.bank.slice(0, MAX_BANK).map(serView);
+    prof.negatives = tr.negBank.slice(0, MAX_NEG).map(serSig).filter(Boolean);
+    prof.corrCount = tr.corrCount || 0;
+  }
+  function archiveCurrentSessToStore() {
+    if (!sess.samples.length && !sess.events.length) return;
+    const sList = sess.samples.length > 500
+      ? Array.from({ length: 500 }, (_, i) => sess.samples[Math.floor((i * sess.samples.length) / 500)])
+      : sess.samples.slice();
+    const dur = sList.length >= 2 ? (sList[sList.length - 1].ts - sList[0].ts) / 1000 : 0;
+    const lockN = sList.filter(s => s.status === "locked").length;
+    const rec = {
+      id: sess.id, name: sess.name, profileId: sess.profileId, profileName: sess.profileName, appName: sess.appName,
+      start: sess.start, end: Date.now(), dur: Math.round(dur), lockPct: sList.length ? Math.round((lockN / sList.length) * 100) : 0,
+      samples: sList, events: sess.events.slice(-200)
+    };
+    pStore.sessions = [rec, ...pStore.sessions.filter(s => s.id !== rec.id)].slice(0, 40);
+  }
+  function persistStoreNow(silent) {
+    try { localStorage.setItem(LOCAL_STORE_KEY, JSON.stringify(pStore)); } catch (e) {}
+    const stEl = document.getElementById("profDiskStatus");
+    if (stEl) { stEl.textContent = "Salvo..."; stEl.style.color = "#F59E0B"; }
+    fetch("/profiles", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(pStore) })
+      .then(r => r.json())
+      .then(d => {
+        if (stEl) { stEl.textContent = d && d.ok ? "Salvato PC" : "Solo Browser"; stEl.style.color = d && d.ok ? "#10B981" : "#F59E0B"; }
+        if (!silent) showHudToast("Profilo salvato su PC (" + (getActiveProf().views.length) + "v · " + (getActiveProf().negatives.length) + "i)");
+      })
+      .catch(() => {
+        if (stEl) { stEl.textContent = "Solo Browser"; stEl.style.color = "#F59E0B"; }
+      });
+  }
+  function scheduleDiskSave() {
+    snapshotActiveProfileToStore();
+    if (saveTimer) clearTimeout(saveTimer);
+    saveTimer = setTimeout(() => persistStoreNow(true), 450);
+  }
+  function syncCfgSlidersFromState() {
+    document.getElementById("modeRel").className = cfg.mode === "relative_fps" ? "active" : "";
+    document.getElementById("modeAbs").className = cfg.mode === "absolute_cursor" ? "active" : "";
+    document.getElementById("modeDesc").textContent = cfg.mode === "relative_fps"
+      ? "Inseguimento morbido con freno predittivo PD (SendInput) e compensazione ritardo."
+      : "Sposta il cursore solo oltre la Soglia Movimento (giochi 2D, MOBA, app).";
+    document.getElementById("rMinM").value = String(cfg.minM); document.getElementById("vMinM").textContent = cfg.minM + " px";
+    document.getElementById("rDead").value = String(cfg.dead); document.getElementById("vDead").textContent = cfg.dead + " px";
+    document.getElementById("rAntiW").value = String(cfg.antiW); document.getElementById("vAntiW").textContent = Math.round(cfg.antiW * 100) + "%";
+    document.getElementById("rSens").value = String(cfg.sens); document.getElementById("vSens").textContent = cfg.sens.toFixed(2) + "x";
+    document.getElementById("rSmooth").value = String(cfg.smooth); document.getElementById("vSmooth").textContent = Math.round(cfg.smooth * 100) + "%";
+    document.getElementById("rMaxS").value = String(cfg.maxStep); document.getElementById("vMaxS").textContent = cfg.maxStep + " px";
+    document.getElementById("chkInvY").checked = Boolean(cfg.invY);
+    document.getElementById("chkMouse4").checked = cfg.useMouse4 !== false;
+    document.getElementById("chkBeep").checked = cfg.beep !== false;
+  }
+  function applyProfileToTracker(prof) {
+    const views = Array.isArray(prof.views) ? prof.views.slice(0, MAX_BANK).map(deserView).filter(v => v.sig) : [];
+    const negs = Array.isArray(prof.negatives) ? prof.negatives.slice(0, MAX_NEG).map(deserSig).filter(Boolean) : [];
+    userPhotos = views.filter(v => v.isPhoto);
+    if (prof.cfg) {
+      cfg.mode = prof.cfg.mode || "relative_fps";
+      cfg.sens = Number(prof.cfg.sens) || 0.65;
+      cfg.smooth = typeof prof.cfg.smooth === "number" ? prof.cfg.smooth : 0.45;
+      cfg.dead = Number(prof.cfg.dead) || 16;
+      cfg.minM = Number(prof.cfg.minM) || 5;
+      cfg.antiW = typeof prof.cfg.antiW === "number" ? prof.cfg.antiW : 0.65;
+      cfg.maxStep = Number(prof.cfg.maxStep) || 22;
+      cfg.invY = Boolean(prof.cfg.invY);
+      cfg.useMouse4 = prof.cfg.useMouse4 !== false;
+      cfg.beep = prof.cfg.beep !== false;
+      syncCfgSlidersFromState();
+    }
+    tr = {
+      status: "idle",
+      box: { x: 0.45, y: 0.45, w: (prof.anchorSize && prof.anchorSize.w) || 0.1, h: (prof.anchorSize && prof.anchorSize.h) || 0.1 },
+      anchorSize: { w: (prof.anchorSize && prof.anchorSize.w) || 0.1, h: (prof.anchorSize && prof.anchorSize.h) || 0.1 },
+      vx: 0, vy: 0, cx: 0.5, cy: 0.5,
+      conf: 0, peakMargin: 0, scaleRatio: 1, depthTrend: "steady",
+      lost: 0, step: 0, lastLearnStep: 0, lastLearnPos: null,
+      baseHeading: null, activeIdx: 0, streak: 0, pending: null,
+      bank: views,
+      negBank: negs,
+      corrCount: Number(prof.corrCount) || 0,
+      trail: []
+    };
+    resetController();
+    renderGallery();
+    syncButtons();
+  }
+  function renderProfileSelectors() {
+    const sel = document.getElementById("profSelect");
+    const active = getActiveProf();
+    sel.innerHTML = "";
+    pStore.profiles.forEach(p => {
+      const opt = document.createElement("option");
+      opt.value = p.id;
+      opt.textContent = p.name + " (" + (p.views ? p.views.length : 0) + "v · " + (p.negatives ? p.negatives.length : 0) + "i)";
+      if (p.id === active.id) opt.selected = true;
+      sel.appendChild(opt);
+    });
+    document.getElementById("btnProfDel").disabled = pStore.profiles.length <= 1;
+    document.getElementById("profMeta").textContent = active.appName + " · " + sess.name + " · " + pStore.sessions.length + " log";
+
+    const sSel = document.getElementById("sessSelect");
+    if (sSel) {
+      sSel.innerHTML = "";
+      const liveOpt = document.createElement("option");
+      liveOpt.value = "live";
+      liveOpt.textContent = "● Live — " + sess.profileName + " (" + sess.name + ")";
+      if (viewSessId === "live") liveOpt.selected = true;
+      sSel.appendChild(liveOpt);
+      pStore.sessions.forEach(rec => {
+        const opt = document.createElement("option");
+        opt.value = rec.id;
+        opt.textContent = "[" + rec.profileName + "] " + rec.name + " · " + fmtElapsed(rec.dur || 0) + " · " + (rec.lockPct || 0) + "%";
+        if (viewSessId === rec.id) opt.selected = true;
+        sSel.appendChild(opt);
+      });
+      document.getElementById("btnLogDelSess").style.display = viewSessId === "live" ? "none" : "inline-block";
+    }
+  }
+  async function loadProfilesFromDisk() {
+    let loaded = null;
+    try {
+      const r = await fetch("/profiles");
+      if (r.ok) {
+        const d = await r.json();
+        if (d && Array.isArray(d.profiles) && d.profiles.length) loaded = d;
+      }
+    } catch (e) {}
+    if (!loaded) {
+      try {
+        const raw = localStorage.getItem(LOCAL_STORE_KEY);
+        if (raw) {
+          const d = JSON.parse(raw);
+          if (d && Array.isArray(d.profiles) && d.profiles.length) loaded = d;
+        }
+      } catch (e) {}
+    }
+    if (loaded) {
+      pStore = {
+        version: 7,
+        activeProfileId: loaded.activeProfileId || loaded.profiles[0].id,
+        profiles: loaded.profiles,
+        sessions: Array.isArray(loaded.sessions) ? loaded.sessions : []
+      };
+      const act = getActiveProf();
+      applyProfileToTracker(act);
+      sess = makeFreshSession(act);
+      if (act.views.length || act.negatives.length) {
+        pushLogEvent("info", "learning", "Profilo Ripristinato: " + act.name, act.views.length + " viste e " + act.negatives.length + " impostori caricati dal PC");
+      }
+    }
+    renderProfileSelectors();
+  }
 
   function fmtElapsed(sec) {
     const s = Math.max(0, Math.floor(sec)), m = Math.floor(s / 60), r = s % 60;
@@ -750,13 +1022,22 @@ function buildStandaloneLocalHtml(): string {
       if (sess.samples.length > 3600) sess.samples.shift();
     }
   }
+  function getViewedSession() {
+    if (viewSessId === "live") return sess;
+    const found = pStore.sessions.find(s => s.id === viewSessId);
+    if (!found) { viewSessId = "live"; return sess; }
+    return found;
+  }
   function getWinItems(arr) {
     if (!arr.length || logWinMin === 0) return arr;
     const cutoff = arr[arr.length - 1].ts - logWinMin * 60000;
     return arr.filter(i => i.ts >= cutoff);
   }
   function renderLogPanel() {
-    const sList = getWinItems(sess.samples), eList = getWinItems(sess.events);
+    const curS = getViewedSession();
+    const metaEl = document.getElementById("logSessMeta");
+    if (metaEl) metaEl.textContent = "Profilo: " + (curS.profileName || "Predefinito") + " · " + (curS.appName || "Desktop") + " · " + (curS.name || "Live");
+    const sList = getWinItems(curS.samples || []), eList = getWinItems(curS.events || []);
     const dur = sList.length >= 2 ? (sList[sList.length - 1].ts - sList[0].ts) / 1000 : 0;
     document.getElementById("logDur").textContent = fmtElapsed(dur) + " · " + sList.length + " camp.";
     let lockN = 0, optN = 0, cSum = 0, cMin = 1, cMax = 0, scSum = 0, scMin = 9, scMax = 0;
@@ -821,19 +1102,23 @@ function buildStandaloneLocalHtml(): string {
     setTimeout(() => URL.revokeObjectURL(u), 800);
   }
 
-  function makeIdleTracker() {
+  function makeIdleTracker(preserveActive) {
+    const keepBank = preserveActive && tr ? tr.bank.slice(0, MAX_BANK) : userPhotos.slice(0, MAX_BANK);
+    const keepNeg = preserveActive && tr ? tr.negBank.slice(0, MAX_NEG) : [];
+    const keepCorr = preserveActive && tr ? (tr.corrCount || 0) : 0;
+    const keepAnchor = preserveActive && tr ? { ...tr.anchorSize } : { w: 0.1, h: 0.1 };
     return {
       status: "idle",
-      box: { x: 0.45, y: 0.45, w: 0.1, h: 0.1 },
-      anchorSize: { w: 0.1, h: 0.1 },
+      box: { x: 0.45, y: 0.45, w: keepAnchor.w, h: keepAnchor.h },
+      anchorSize: keepAnchor,
       vx: 0, vy: 0, cx: 0.5, cy: 0.5,
       conf: 0, peakMargin: 0, scaleRatio: 1, depthTrend: "steady",
       lost: 0, step: 0, lastLearnStep: 0, lastLearnPos: null,
       baseHeading: null, activeIdx: 0,
       streak: 0, pending: null,
-      bank: userPhotos.slice(0, MAX_BANK),
-      negBank: [],
-      corrCount: 0,
+      bank: keepBank,
+      negBank: keepNeg,
+      corrCount: keepCorr,
       trail: []
     };
   }
@@ -1144,6 +1429,7 @@ function buildStandaloneLocalHtml(): string {
     showHudToast("CORREZIONE " + sourceTag + " #" + tr.corrCount + " · Impostore bloccato (" + tr.negBank.length + "/" + MAX_NEG + ")");
     renderGallery();
     syncButtons();
+    scheduleDiskSave();
   }
 
   function applyInGamePoint(screenNx, screenNy, sourceTag) {
@@ -1167,6 +1453,7 @@ function buildStandaloneLocalHtml(): string {
     showHudToast("IMPOSTORE BLOCCATO (" + sourceTag + ") · Ricerca vero soggetto...");
     renderGallery();
     syncButtons();
+    scheduleDiskSave();
   }
 
   function handleBridgeActions(actions) {
@@ -1194,6 +1481,11 @@ function buildStandaloneLocalHtml(): string {
     const x = clamp(box.x, 0, 1 - w), y = clamp(box.y, 0, 1 - h);
     const sig = extractPatch(img, AW, AH, x * AW, y * AH, w * AW, h * AH, true);
     const anchor = { id: "anchor-" + Date.now(), label: "Iniziale", isAnchor: true, isPhoto: false, isCorrection: false, sig, scale: 1, heading: null, hits: 1, step: 0, thumb: makeBoxThumb({ x, y, w, h }) };
+    const keptViews = tr.status === "idle"
+      ? tr.bank.map(b => b.isAnchor ? { ...b, isAnchor: false } : b)
+      : tr.bank.filter(b => b.isPhoto || b.isCorrection);
+    const keptNegs = tr.negBank.slice(0, MAX_NEG);
+    const keptCorr = tr.corrCount || 0;
     tr = {
       status: "locked",
       box: { x, y, w, h },
@@ -1203,9 +1495,9 @@ function buildStandaloneLocalHtml(): string {
       lost: 0, step: 0, lastLearnStep: 0, lastLearnPos: { x: x + w / 2, y: y + h / 2 },
       baseHeading: null, activeIdx: 0,
       streak: 0, pending: null,
-      bank: [anchor, ...userPhotos.slice(0, MAX_BANK - 1)],
-      negBank: [],
-      corrCount: 0,
+      bank: [anchor, ...keptViews].slice(0, MAX_BANK),
+      negBank: keptNegs,
+      corrCount: keptCorr,
       trail: [{ x: x + w / 2, y: y + h / 2 }]
     };
     resetController();
@@ -1688,7 +1980,7 @@ function buildStandaloneLocalHtml(): string {
     document.getElementById("btnMarkError").disabled = tr.status === "idle";
     document.getElementById("btnClearNeg").disabled = tr.negBank.length === 0;
     document.getElementById("btnResetMem").disabled = !hasAuto;
-    document.getElementById("btnSearchPhotos").disabled = !(stream && userPhotos.length > 0 && tr.status === "idle");
+    document.getElementById("btnSearchPhotos").disabled = !(stream && tr.bank.length > 0 && tr.status === "idle");
   }
 
   async function startShare() {
@@ -1703,7 +1995,7 @@ function buildStandaloneLocalHtml(): string {
   }
   function stopShare() {
     if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; }
-    vid.srcObject = null; tr = makeIdleTracker();
+    vid.srcObject = null; tr = makeIdleTracker(true);
     resetController(); overlay.classList.remove("hidden"); renderGallery(); syncButtons();
   }
 
@@ -1731,50 +2023,185 @@ function buildStandaloneLocalHtml(): string {
   document.getElementById("btnUploadPhotos").onclick = () => filePhotos.click();
   filePhotos.onchange = async e => { await handlePhotoUpload(e.target.files); e.target.value = ""; };
   document.getElementById("btnSearchPhotos").onclick = () => {
-    if (!stream || !userPhotos.length) return;
-    tr = { ...makeIdleTracker(), status: "lost", lost: 2, box: { x: 0.44, y: 0.42, w: 0.12, h: 0.16 }, anchorSize: { w: 0.12, h: 0.16 }, bank: userPhotos.slice(0, MAX_BANK) };
+    if (!stream || !tr.bank.length) return;
+    tr = { ...makeIdleTracker(true), status: "lost", lost: 2, box: { x: 0.44, y: 0.42, w: tr.anchorSize.w || 0.12, h: tr.anchorSize.h || 0.16 } };
     resetController(); renderGallery(); syncButtons();
   };
   document.getElementById("btnShare").onclick = startShare;
   document.getElementById("btnStop").onclick = stopShare;
-  document.getElementById("btnUnlock").onclick = () => { tr = makeIdleTracker(); resetController(); renderGallery(); syncButtons(); };
+  document.getElementById("btnUnlock").onclick = () => { tr = makeIdleTracker(true); resetController(); renderGallery(); syncButtons(); };
   document.getElementById("btnMarkError").onclick = () => blacklistCurrentAndSearch("Manuale");
-  document.getElementById("btnClearNeg").onclick = () => { tr.negBank = []; renderGallery(); syncButtons(); showHudToast("Blacklist impostori azzerata"); };
+  document.getElementById("btnClearNeg").onclick = () => { tr.negBank = []; renderGallery(); syncButtons(); scheduleDiskSave(); showHudToast("Blacklist impostori azzerata"); };
   document.getElementById("btnSaveView").onclick = () => {
     if (tr.status !== "locked" || !stream) return;
     drawVideoToAnalysis();
     const img = aCtx.getImageData(0, 0, AW, AH).data;
     const sig = extractPatch(img, AW, AH, tr.box.x * AW, tr.box.y * AH, tr.box.w * AW, tr.box.h * AH, true);
     insertBankView({ id: "man-" + Date.now(), label: "Vista #" + (tr.bank.length + 1), isAnchor: false, isPhoto: false, isCorrection: false, sig, scale: tr.scaleRatio, heading: null, hits: 2, step: tr.step, thumb: makeBoxThumb(tr.box) });
-    syncButtons();
+    syncButtons(); scheduleDiskSave();
   };
   document.getElementById("btnResetMem").onclick = () => {
     tr.bank = tr.bank.filter(b => b.isAnchor || b.isPhoto || b.isCorrection);
-    renderGallery(); syncButtons();
+    renderGallery(); syncButtons(); scheduleDiskSave();
   };
+
+  // Profile & Separated Session Handlers
+  function startNewSessionSameProfile() {
+    snapshotActiveProfileToStore();
+    archiveCurrentSessToStore();
+    const act = getActiveProf();
+    sess = makeFreshSession(act);
+    viewSessId = "live";
+    pushLogEvent("info", "idle", "Nuova Sessione Avviata (" + act.name + ")", "Sessione precedente archiviata · memoria mantenuta (" + tr.bank.length + "v)");
+    persistStoreNow(true);
+    renderProfileSelectors();
+    renderLogPanel();
+    showHudToast("Nuova sessione separata avviata");
+  }
+  document.getElementById("btnProfSave").onclick = () => {
+    snapshotActiveProfileToStore();
+    const act = getActiveProf();
+    pushLogEvent("learning", "learning", "Profilo Salvato: " + act.name, tr.bank.length + " viste · " + tr.negBank.length + " impostori · " + tr.corrCount + " correzioni");
+    renderProfileSelectors();
+    persistStoreNow(false);
+  };
+  document.getElementById("profSelect").onchange = e => {
+    const nextId = e.target.value;
+    if (nextId === pStore.activeProfileId) return;
+    const target = pStore.profiles.find(p => p.id === nextId);
+    if (!target) return;
+    snapshotActiveProfileToStore();
+    archiveCurrentSessToStore();
+    pStore.activeProfileId = target.id;
+    applyProfileToTracker(target);
+    sess = makeFreshSession(target);
+    viewSessId = "live";
+    pushLogEvent("info", "learning", "Profilo Caricato: " + target.name, target.views.length + " viste e " + target.negatives.length + " impostori ripristinati");
+    persistStoreNow(true);
+    renderProfileSelectors();
+    renderLogPanel();
+    showHudToast("Profilo caricato: " + target.name);
+  };
+  document.getElementById("btnProfNewToggle").onclick = () => {
+    document.getElementById("profCreateForm").classList.toggle("hidden");
+    document.getElementById("inpProfName").focus();
+  };
+  document.getElementById("btnProfCancel").onclick = () => {
+    document.getElementById("profCreateForm").classList.add("hidden");
+  };
+  document.getElementById("profCreateForm").onsubmit = e => {
+    e.preventDefault();
+    const name = document.getElementById("inpProfName").value.trim();
+    const appName = document.getElementById("inpProfApp").value.trim() || "Gioco / App";
+    if (!name) return;
+    snapshotActiveProfileToStore();
+    archiveCurrentSessToStore();
+    const np = {
+      id: "prof-" + Date.now() + "-" + Math.floor(Math.random() * 10000),
+      name, appName, createdAt: Date.now(), updatedAt: Date.now(),
+      cfg: { mode: cfg.mode, sens: cfg.sens, smooth: cfg.smooth, dead: cfg.dead, minM: cfg.minM, antiW: cfg.antiW, maxStep: cfg.maxStep, minC: cfg.minC, invY: cfg.invY, useMouse4: cfg.useMouse4, beep: cfg.beep },
+      anchorSize: { w: 0.1, h: 0.1 }, views: [], negatives: [], corrCount: 0
+    };
+    pStore.profiles.unshift(np);
+    pStore.activeProfileId = np.id;
+    applyProfileToTracker(np);
+    sess = makeFreshSession(np);
+    viewSessId = "live";
+    pushLogEvent("info", "idle", "Nuovo Profilo Creato: " + name, "Sessione separata su " + appName + " (memoria pulita)");
+    document.getElementById("inpProfName").value = "";
+    document.getElementById("inpProfApp").value = "";
+    document.getElementById("profCreateForm").classList.add("hidden");
+    renderProfileSelectors();
+    renderLogPanel();
+    persistStoreNow(true);
+    showHudToast("Nuovo profilo creato: " + name);
+  };
+  document.getElementById("btnNewSessSame").onclick = startNewSessionSameProfile;
+  document.getElementById("btnLogNewSess").onclick = startNewSessionSameProfile;
+  document.getElementById("btnProfDel").onclick = () => {
+    if (pStore.profiles.length <= 1) return;
+    const rem = pStore.profiles.filter(p => p.id !== pStore.activeProfileId);
+    pStore.profiles = rem;
+    pStore.activeProfileId = rem[0].id;
+    const act = getActiveProf();
+    applyProfileToTracker(act);
+    sess = makeFreshSession(act);
+    viewSessId = "live";
+    renderProfileSelectors();
+    renderLogPanel();
+    persistStoreNow(true);
+    showHudToast("Profilo eliminato · Attivo: " + act.name);
+  };
+  document.getElementById("btnProfExp").onclick = () => {
+    snapshotActiveProfileToStore();
+    const act = getActiveProf();
+    const slug = act.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 32) || "profilo";
+    dlFile(JSON.stringify({ format: "aerotrack-local-profile-v7", exportedAt: new Date().toISOString(), profile: act, sessions: pStore.sessions.filter(s => s.profileId === act.id) }, null, 2), "aerotrack-profilo-" + slug + ".json", "application/json;charset=utf-8");
+  };
+  document.getElementById("btnProfImp").onclick = () => document.getElementById("fileImportProf").click();
+  document.getElementById("fileImportProf").onchange = e => {
+    const f = e.target.files && e.target.files[0];
+    if (!f) return;
+    const rd = new FileReader();
+    rd.onload = () => {
+      try {
+        const d = JSON.parse(String(rd.result || ""));
+        if (!d || !d.profile || !d.profile.name) return;
+        snapshotActiveProfileToStore();
+        archiveCurrentSessToStore();
+        const imp = { ...d.profile, id: "prof-imp-" + Date.now() };
+        pStore.profiles.unshift(imp);
+        pStore.activeProfileId = imp.id;
+        if (Array.isArray(d.sessions)) {
+          const mapped = d.sessions.map(s => ({ ...s, profileId: imp.id, profileName: imp.name }));
+          pStore.sessions = [...mapped, ...pStore.sessions].slice(0, 40);
+        }
+        applyProfileToTracker(imp);
+        sess = makeFreshSession(imp);
+        viewSessId = "live";
+        renderProfileSelectors();
+        renderLogPanel();
+        persistStoreNow(true);
+        showHudToast("Profilo importato: " + imp.name);
+      } catch (err) {}
+    };
+    rd.readAsText(f);
+    e.target.value = "";
+  };
+  document.getElementById("sessSelect").onchange = e => {
+    viewSessId = e.target.value;
+    document.getElementById("btnLogDelSess").style.display = viewSessId === "live" ? "none" : "inline-block";
+    renderLogPanel();
+  };
+  document.getElementById("btnLogDelSess").onclick = () => {
+    if (viewSessId === "live") return;
+    pStore.sessions = pStore.sessions.filter(s => s.id !== viewSessId);
+    viewSessId = "live";
+    renderProfileSelectors();
+    renderLogPanel();
+    persistStoreNow(true);
+  };
+
   document.getElementById("chkArmed").onchange = e => { cfg.armed = e.target.checked; if (!cfg.armed) resetController(); };
-  document.getElementById("chkMouse4").onchange = e => { cfg.useMouse4 = e.target.checked; };
+  document.getElementById("chkMouse4").onchange = e => { cfg.useMouse4 = e.target.checked; scheduleDiskSave(); };
   document.getElementById("chkBeep").onchange = e => {
     cfg.beep = e.target.checked;
     fetch("/config", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ beep: cfg.beep }) }).catch(() => {});
+    scheduleDiskSave();
   };
-  document.getElementById("chkInvY").onchange = e => { cfg.invY = e.target.checked; };
+  document.getElementById("chkInvY").onchange = e => { cfg.invY = e.target.checked; scheduleDiskSave(); };
   document.getElementById("modeRel").onclick = () => {
-    cfg.mode = "relative_fps"; resetController();
-    document.getElementById("modeRel").className = "active"; document.getElementById("modeAbs").className = "";
-    document.getElementById("modeDesc").textContent = "Inseguimento morbido con freno predittivo PD (SendInput) e compensazione ritardo.";
+    cfg.mode = "relative_fps"; resetController(); syncCfgSlidersFromState(); scheduleDiskSave();
   };
   document.getElementById("modeAbs").onclick = () => {
-    cfg.mode = "absolute_cursor"; resetController();
-    document.getElementById("modeAbs").className = "active"; document.getElementById("modeRel").className = "";
-    document.getElementById("modeDesc").textContent = "Sposta il cursore solo oltre la Soglia Movimento (giochi 2D, MOBA, app).";
+    cfg.mode = "absolute_cursor"; resetController(); syncCfgSlidersFromState(); scheduleDiskSave();
   };
-  document.getElementById("rMinM").oninput = e => { cfg.minM = Number(e.target.value); document.getElementById("vMinM").textContent = cfg.minM + " px"; };
-  document.getElementById("rDead").oninput = e => { cfg.dead = Number(e.target.value); document.getElementById("vDead").textContent = cfg.dead + " px"; };
-  document.getElementById("rAntiW").oninput = e => { cfg.antiW = Number(e.target.value); document.getElementById("vAntiW").textContent = Math.round(cfg.antiW * 100) + "%"; };
-  document.getElementById("rSens").oninput = e => { cfg.sens = Number(e.target.value); document.getElementById("vSens").textContent = cfg.sens.toFixed(2) + "x"; };
-  document.getElementById("rSmooth").oninput = e => { cfg.smooth = Number(e.target.value); document.getElementById("vSmooth").textContent = Math.round(cfg.smooth * 100) + "%"; };
-  document.getElementById("rMaxS").oninput = e => { cfg.maxStep = Number(e.target.value); document.getElementById("vMaxS").textContent = cfg.maxStep + " px"; };
+  document.getElementById("rMinM").oninput = e => { cfg.minM = Number(e.target.value); document.getElementById("vMinM").textContent = cfg.minM + " px"; scheduleDiskSave(); };
+  document.getElementById("rDead").oninput = e => { cfg.dead = Number(e.target.value); document.getElementById("vDead").textContent = cfg.dead + " px"; scheduleDiskSave(); };
+  document.getElementById("rAntiW").oninput = e => { cfg.antiW = Number(e.target.value); document.getElementById("vAntiW").textContent = Math.round(cfg.antiW * 100) + "%"; scheduleDiskSave(); };
+  document.getElementById("rSens").oninput = e => { cfg.sens = Number(e.target.value); document.getElementById("vSens").textContent = cfg.sens.toFixed(2) + "x"; scheduleDiskSave(); };
+  document.getElementById("rSmooth").oninput = e => { cfg.smooth = Number(e.target.value); document.getElementById("vSmooth").textContent = Math.round(cfg.smooth * 100) + "%"; scheduleDiskSave(); };
+  document.getElementById("rMaxS").oninput = e => { cfg.maxStep = Number(e.target.value); document.getElementById("vMaxS").textContent = cfg.maxStep + " px"; scheduleDiskSave(); };
   document.getElementById("tabCtrl").onclick = () => {
     document.getElementById("tabCtrl").className = "active"; document.getElementById("tabLog").className = "";
     document.getElementById("paneCtrl").style.display = "flex"; document.getElementById("paneCtrl").classList.remove("hidden");
@@ -1784,6 +2211,7 @@ function buildStandaloneLocalHtml(): string {
     document.getElementById("tabLog").className = "active"; document.getElementById("tabCtrl").className = "";
     document.getElementById("paneLog").style.display = "flex"; document.getElementById("paneLog").classList.remove("hidden");
     document.getElementById("paneCtrl").style.display = "none"; document.getElementById("paneCtrl").classList.add("hidden");
+    renderProfileSelectors();
     renderLogPanel();
   };
   document.querySelectorAll(".win-btn").forEach(btn => {
@@ -1801,22 +2229,39 @@ function buildStandaloneLocalHtml(): string {
     };
   });
   document.getElementById("btnExpCsv").onclick = () => {
-    const s = getWinItems(sess.samples), e = getWinItems(sess.events);
-    const rows = ["type,timestamp,elapsed_sec,status,box_state,conf_pct,scale,mem,x,y,kind,title,detail"];
-    s.forEach(x => rows.push(["sample", new Date(x.ts).toISOString(), x.el, x.status, x.code, Math.round(x.conf * 100), x.scale.toFixed(2), x.mem, x.x.toFixed(3), x.y.toFixed(3), "", "", ""].join(",")));
-    e.forEach(x => rows.push(["event", new Date(x.ts).toISOString(), x.el, "", x.code, x.conf, x.scale.toFixed(2), x.mem, x.x, x.y, x.kind, '"' + x.title + '"', '"' + x.detail + '"'].join(",")));
-    dlFile(rows.join("\\n"), "aerotrack-local-log.csv", "text/csv;charset=utf-8");
+    const curS = getViewedSession();
+    const s = getWinItems(curS.samples || []), e = getWinItems(curS.events || []);
+    const pN = '"' + (curS.profileName || "").replace(/"/g, '""') + '"';
+    const aN = '"' + (curS.appName || "").replace(/"/g, '""') + '"';
+    const sN = '"' + (curS.name || "").replace(/"/g, '""') + '"';
+    const rows = ["profile,app,session,type,timestamp,elapsed_sec,status,box_state,conf_pct,scale,mem,x,y,kind,title,detail"];
+    s.forEach(x => rows.push([pN, aN, sN, "sample", new Date(x.ts).toISOString(), x.el, x.status, x.code, Math.round(x.conf * 100), x.scale.toFixed(2), x.mem, x.x.toFixed(3), x.y.toFixed(3), "", "", ""].join(",")));
+    e.forEach(x => rows.push([pN, aN, sN, "event", new Date(x.ts).toISOString(), x.el, "", x.code, x.conf, x.scale.toFixed(2), x.mem, x.x, x.y, x.kind, '"' + x.title + '"', '"' + x.detail + '"'].join(",")));
+    dlFile(rows.join("\\n"), "aerotrack-session-log.csv", "text/csv;charset=utf-8");
   };
   document.getElementById("btnExpJson").onclick = () => {
-    dlFile(JSON.stringify({ exportedAt: new Date().toISOString(), samples: getWinItems(sess.samples), events: getWinItems(sess.events) }, null, 2), "aerotrack-local-log.json", "application/json;charset=utf-8");
+    const curS = getViewedSession();
+    dlFile(JSON.stringify({ exportedAt: new Date().toISOString(), profileName: curS.profileName, appName: curS.appName, sessionName: curS.name, samples: getWinItems(curS.samples || []), events: getWinItems(curS.events || []) }, null, 2), "aerotrack-session-log.json", "application/json;charset=utf-8");
   };
   document.getElementById("btnClearLog").onclick = () => {
-    sess = { start: Date.now(), samples: [], events: [], lastSample: 0, prevStatus: tr.status, prevCode: "idle", prevBankLen: tr.bank.length };
+    if (viewSessId !== "live") {
+      pStore.sessions = pStore.sessions.filter(s => s.id !== viewSessId);
+      viewSessId = "live";
+      renderProfileSelectors();
+      persistStoreNow(true);
+    } else {
+      sess = makeFreshSession(getActiveProf());
+    }
     renderLogPanel();
   };
-  window.addEventListener("keydown", e => { if (e.key === "Escape") { tr = makeIdleTracker(); resetController(); renderGallery(); syncButtons(); } });
+  window.addEventListener("keydown", e => {
+    const t = e.target && e.target.tagName;
+    if (t === "INPUT" || t === "SELECT" || t === "TEXTAREA") return;
+    if (e.key === "Escape") { tr = makeIdleTracker(true); resetController(); renderGallery(); syncButtons(); }
+  });
   renderGallery();
   syncButtons();
+  loadProfilesFromDisk();
 })();
 </script>
 </body>
@@ -1832,8 +2277,10 @@ export function generateLocalBridgeScript(port = 8765): string {
 
   return `#!/usr/bin/env python3
 """
-AeroTrack Locale v6 — Anti-Errore, Apprendimento Correzioni & Tasti In-Game (http://127.0.0.1:${port})
+AeroTrack Locale v7 — Profili su PC, Sessioni Separate, Anti-Errore & Tasti In-Game (http://127.0.0.1:${port})
 Nessuna libreria esterna richiesta su Windows! Usa solo Python 3 standard.
+I profili (viste, foto, impostori bloccati, impostazioni e log per sessione) vengono salvati
+automaticamente nel file locale 'aerotrack_profiles.json' accanto a questo script.
 
 Tasti rapidi globali direttamente DENTRO il gioco (senza Alt-Tab):
     - F9     : Correggi subito sul cursore OS + memorizza errore in blacklist impostori
@@ -1850,6 +2297,7 @@ import ctypes
 import ctypes.wintypes
 import json
 import math
+import os
 import platform
 import threading
 import time
@@ -1860,6 +2308,9 @@ HOST = "127.0.0.1"
 PORT = ${port}
 IS_WINDOWS = platform.system() == "Windows"
 LOCAL_HTML = ${htmlJson}.encode("utf-8")
+SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__)) if "__file__" in globals() else os.getcwd()
+PROFILES_PATH = os.path.join(SCRIPT_DIR, "aerotrack_profiles.json")
+MAX_PROFILES_BYTES = 16 * 1024 * 1024
 
 paused_by_hotkey = False
 beep_enabled = True
@@ -1867,7 +2318,35 @@ user_override_until = 0.0
 USER_OVERRIDE_HOLD_SEC = 0.40
 
 actions_lock = threading.Lock()
+profiles_lock = threading.Lock()
 pending_actions = []
+
+
+def load_profiles_file() -> dict:
+    with profiles_lock:
+        if not os.path.exists(PROFILES_PATH):
+            return {"version": 7, "activeProfileId": "profile-default", "profiles": [], "sessions": []}
+        try:
+            with open(PROFILES_PATH, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            if isinstance(data, dict) and isinstance(data.get("profiles"), list):
+                return data
+        except Exception as exc:
+            print("[AeroTrack v7] Avviso lettura profili:", exc)
+        return {"version": 7, "activeProfileId": "profile-default", "profiles": [], "sessions": []}
+
+
+def save_profiles_file(data: dict) -> bool:
+    with profiles_lock:
+        try:
+            tmp_path = PROFILES_PATH + ".tmp"
+            with open(tmp_path, "w", encoding="utf-8") as f:
+                json.dump(data, f, ensure_ascii=False)
+            os.replace(tmp_path, PROFILES_PATH)
+            return True
+        except Exception as exc:
+            print("[AeroTrack v7] Errore salvataggio profili:", exc)
+            return False
 
 
 def push_action(act: dict) -> None:
@@ -2120,12 +2599,17 @@ class BridgeHandler(BaseHTTPRequestHandler):
             })
             return
 
+        if self.path.startswith("/profiles"):
+            self._send_json(200, load_profiles_file())
+            return
+
         self._send_json(404, {"ok": False, "error": "not_found"})
 
     def do_POST(self):
         global beep_enabled
         length = int(self.headers.get("Content-Length", "0"))
-        if length <= 0 or length > 4096:
+        max_len = MAX_PROFILES_BYTES if self.path.startswith("/profiles") else 4096
+        if length <= 0 or length > max_len:
             self._send_json(400, {"ok": False, "error": "invalid_length"})
             return
 
@@ -2134,6 +2618,14 @@ class BridgeHandler(BaseHTTPRequestHandler):
             msg = json.loads(raw.decode("utf-8"))
         except Exception:
             self._send_json(400, {"ok": False, "error": "invalid_json"})
+            return
+
+        if self.path.startswith("/profiles"):
+            if not isinstance(msg, dict) or not isinstance(msg.get("profiles"), list):
+                self._send_json(400, {"ok": False, "error": "invalid_profiles_payload"})
+                return
+            ok = save_profiles_file(msg)
+            self._send_json(200 if ok else 500, {"ok": ok, "path": PROFILES_PATH})
             return
 
         if self.path.startswith("/config"):
@@ -2180,7 +2672,8 @@ def main():
         threading.Thread(target=start_hotkey_monitor, daemon=True).start()
     url = f"http://{HOST}:{PORT}"
     server = ReusableHTTPServer((HOST, PORT), BridgeHandler)
-    print(f"AeroTrack Locale v6 (Anti-Errore + Tasti In-Game) attivo su {url}")
+    print(f"AeroTrack Locale v7 (Profili PC + Sessioni Separate + Tasti In-Game) attivo su {url}")
+    print(f"Archivio profili e log: {PROFILES_PATH}")
     print("Apertura automatica della console nel browser...")
     if IS_WINDOWS:
         print("Tasti globali in gioco (senza Alt-Tab): F9=Cursore · F10=Centro 3D · Mouse4=Auto · F7=Blocca Impostore · F8=Pausa\\n")

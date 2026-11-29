@@ -29,6 +29,7 @@ import {
   stepMouseController,
 } from "./mouseBridge";
 import {
+  appendSessionMetadataEvent,
   computeSessionSummary,
   createTrackingSession,
   exportSessionToCsv,
@@ -37,6 +38,18 @@ import {
   ingestTelemetrySnapshot,
   resolveTrackingBoxVisualState,
 } from "./trackingLog";
+import {
+  archiveSessionInStore,
+  createInitialProfileStore,
+  createNewProfileInStore,
+  deleteProfileFromStore,
+  exportProfileBundleJson,
+  extractProfileKnowledge,
+  getActiveProfile,
+  importProfileBundleJson,
+  saveActiveProfileInStore,
+  savedSessionToTrackingState,
+} from "./profileStore";
 import type { TelemetrySnapshot } from "../types/tracking";
 
 interface SyntheticObject {
@@ -878,9 +891,11 @@ test("v5 multi-minute tracking session logger records samples across minute wind
   assert.ok(Math.abs(summary.maxScale - 1.35) < 0.01);
 
   const csv = exportSessionToCsv(last5m, session.events);
-  assert.ok(csv.startsWith("record_type,timestamp_iso,elapsed_sec"));
-  assert.ok(csv.includes("sample,"));
-  assert.ok(csv.includes("event,"));
+  assert.ok(
+    csv.startsWith("profile_name,app_name,session_name,record_type,timestamp_iso,elapsed_sec")
+  );
+  assert.ok(csv.includes(",sample,"));
+  assert.ok(csv.includes(",event,"));
 
   const jsonParsed = JSON.parse(exportSessionToJson(session, summary)) as {
     summary: { lockPercent: number };
@@ -994,5 +1009,225 @@ test("v6 applyUserCorrection learns hard-negative impostors, de-poisons views, b
     "Expected Correzione Utente #1 metadata event in session log"
   );
 });
+
+test("v7 profile persistence round-trips views & impostor blacklist losslessly and initTrackerOnBox preserves loaded knowledge", () => {
+  const w = 160;
+  const h = 90;
+  const trueBox = { x: 0.16, y: 0.4, w: 0.12, h: 0.14 };
+  const impostorBox = { x: 0.68, y: 0.4, w: 0.12, h: 0.14 };
+  const trueRed: [number, number, number] = [235, 42, 62];
+  const impostorOrange: [number, number, number] = [235, 118, 45];
+
+  const bothFrame = makeSyntheticFrameMulti(w, h, [
+    { ...trueBox, color: trueRed, stripe: "horizontal" },
+    { ...impostorBox, color: impostorOrange, stripe: "vertical" },
+  ]);
+
+  // Train tracker with a user correction so memoryBank has Correzione #1 and negativeBank has the impostor
+  let trained = initTrackerOnBox(bothFrame, impostorBox, "Auto Rossa");
+  trained = applyUserCorrection(trained, bothFrame, trueBox);
+  assert.equal(trained.negativeBank.length, 1);
+  assert.equal(trained.correctionCount, 1);
+
+  // Save into profile store and round-trip through JSON (simulating localStorage / aerotrack_profiles.json)
+  let store = createInitialProfileStore(1_700_000_000_000);
+  store = saveActiveProfileInStore(
+    store,
+    {
+      memoryBank: trained.memoryBank,
+      negativeBank: trained.negativeBank,
+      correctionCount: trained.correctionCount,
+      anchorSize: trained.anchorSize,
+      label: trained.label,
+    },
+    { ...DEFAULT_GIMBAL_CONFIG, manualZoom: 2.75 },
+    { ...DEFAULT_MOUSE_BRIDGE_CONFIG, sensitivity: 1.4 },
+    1_700_000_005_000
+  );
+
+  const rawJson = JSON.stringify(store);
+  const hydratedStore = JSON.parse(rawJson) as typeof store;
+  const reloadedProfile = getActiveProfile(hydratedStore);
+  assert.equal(reloadedProfile.views.length, trained.memoryBank.length);
+  assert.equal(reloadedProfile.negatives.length, 1);
+  assert.equal(reloadedProfile.correctionCount, 1);
+  assert.equal(reloadedProfile.gimbalConfig.manualZoom, 2.75);
+  assert.equal(reloadedProfile.mouseConfig.sensitivity, 1.4);
+
+  // Extract knowledge and lock onto the subject in a fresh tracker — saved blacklist & views must be preserved!
+  const knowledge = extractProfileKnowledge(reloadedProfile);
+  let restored = initTrackerOnBox(
+    bothFrame,
+    trueBox,
+    knowledge.label,
+    knowledge.memoryBank,
+    knowledge.negativeBank,
+    knowledge.correctionCount
+  );
+  assert.equal(restored.negativeBank.length, 1);
+  assert.equal(restored.correctionCount, 1);
+  assert.ok(
+    restored.memoryBank.some((v) => v.poseLabel.includes("Correzione #1")),
+    "Expected preserved Correzione #1 view after reloading profile"
+  );
+
+  // True subject disappears, leaving ONLY the previously-blacklisted impostor -> restored tracker must still reject it!
+  const onlyImpostorFrame = makeSyntheticFrameMulti(w, h, [
+    { ...impostorBox, color: impostorOrange, stripe: "vertical" },
+  ]);
+  for (let i = 0; i < 30; i++) {
+    restored = stepTracker(restored, onlyImpostorFrame, 0.05);
+  }
+  assert.notEqual(
+    restored.status,
+    "locked",
+    "Restored profile must continue rejecting saved hard-negative impostor"
+  );
+});
+
+test("v7 separated per-session logs archive independently without cross-session mixing and include profile metadata in CSV", () => {
+  const t0 = 1_700_000_000_000;
+  let store = createInitialProfileStore(t0);
+  const profA = getActiveProfile(store);
+
+  const mkSnap = (label: string, confidence: number): TelemetrySnapshot => ({
+    status: "locked",
+    label,
+    confidence,
+    panDeg: 2,
+    tiltDeg: -1,
+    rollDeg: 0,
+    zoom: 1.4,
+    speedPxPerSec: 45,
+    targetCenterX: 0.5,
+    targetCenterY: 0.5,
+    cursorX: 0.5,
+    cursorY: 0.5,
+    activePoseLabel: "Iniziale",
+    memorizedViews: [],
+    peakMargin: 0.2,
+    scaleRatio: 1.0,
+    depthTrend: "steady",
+    negativeCount: 0,
+    correctionCount: 0,
+  });
+
+  // Session 1 on Profile A
+  let sess1 = createTrackingSession(t0, {
+    sessionId: "sess-a-1",
+    sessionName: "Sessione Auto",
+    profileId: profA.id,
+    profileName: profA.name,
+    appName: profA.appName,
+  });
+  sess1 = ingestTelemetrySnapshot(sess1, mkSnap("Auto Rossa", 0.91), t0 + 1000);
+  sess1 = appendSessionMetadataEvent(
+    sess1,
+    "learning",
+    "learning",
+    "Profilo Salvato",
+    "2 viste · 1 impostore",
+    {},
+    t0 + 2000
+  );
+
+  // Archive Session 1 and create Profile B for a different game
+  store = archiveSessionInStore(store, sess1, t0 + 5000);
+  const created = createNewProfileInStore(
+    store,
+    { name: "Boss Arena", appName: "Gioco 3D FPS" },
+    t0 + 6000
+  );
+  store = created.store;
+  const profB = created.profile;
+
+  let sess2 = createTrackingSession(t0 + 6000, {
+    sessionId: "sess-b-1",
+    sessionName: "Sessione Boss",
+    profileId: profB.id,
+    profileName: profB.name,
+    appName: profB.appName,
+  });
+  sess2 = ingestTelemetrySnapshot(sess2, mkSnap("Boss", 0.84), t0 + 7000);
+  store = archiveSessionInStore(store, sess2, t0 + 10_000);
+
+  assert.equal(store.archivedSessions.length, 2);
+  const recB = store.archivedSessions.find((s) => s.sessionId === "sess-b-1");
+  const recA = store.archivedSessions.find((s) => s.sessionId === "sess-a-1");
+  assert.ok(recA && recB);
+  assert.equal(recA.profileName, "Profilo Predefinito");
+  assert.equal(recB.profileName, "Boss Arena");
+  assert.equal(recB.appName, "Gioco 3D FPS");
+  assert.ok(
+    recA.events.some((e) => e.title === "Profilo Salvato"),
+    "Session A should retain its own metadata event"
+  );
+  assert.ok(
+    !recB.events.some((e) => e.title === "Profilo Salvato"),
+    "Session B must not leak Session A events"
+  );
+
+  // Rehydrate archived record and verify CSV includes profile/session context
+  const rehydratedB = savedSessionToTrackingState(recB);
+  const csvB = exportSessionToCsv(rehydratedB.samples, rehydratedB.events, {
+    sessionName: rehydratedB.sessionName,
+    profileName: rehydratedB.profileName,
+    appName: rehydratedB.appName,
+  });
+  assert.ok(csvB.includes("Boss Arena"));
+  assert.ok(csvB.includes("Gioco 3D FPS"));
+  assert.ok(!csvB.includes("Profilo Predefinito"));
+});
+
+test("v7 profile JSON bundle export/import preserves views, settings, and associated archived sessions", () => {
+  const t0 = 1_700_000_000_000;
+  let store = createInitialProfileStore(t0);
+  const created = createNewProfileInStore(
+    store,
+    {
+      name: "Drone FPV",
+      appName: "Simulatore Volo",
+      gimbalConfig: { ...DEFAULT_GIMBAL_CONFIG, manualZoom: 3.1 },
+      mouseConfig: { ...DEFAULT_MOUSE_BRIDGE_CONFIG, armed: true, sensitivity: 1.45 },
+    },
+    t0 + 100
+  );
+  store = created.store;
+  const fpvProfile = created.profile;
+
+  let sess = createTrackingSession(t0 + 200, {
+    sessionId: "sess-fpv-1",
+    sessionName: "Volo 1",
+    profileId: fpvProfile.id,
+    profileName: fpvProfile.name,
+    appName: fpvProfile.appName,
+  });
+  sess = appendSessionMetadataEvent(
+    sess,
+    "state",
+    "optimal",
+    "Sessione Avviata",
+    "Drone FPV",
+    {},
+    t0 + 300
+  );
+  store = archiveSessionInStore(store, sess, t0 + 1000);
+
+  const bundleJson = exportProfileBundleJson(fpvProfile, store.archivedSessions);
+
+  // Delete profile and import it back into a fresh store
+  const emptyStore = deleteProfileFromStore(createInitialProfileStore(t0 + 2000), "non-existent");
+  const imported = importProfileBundleJson(bundleJson, emptyStore, t0 + 3000);
+  assert.ok(imported, "Expected valid JSON bundle import");
+  assert.equal(imported.importedProfile.name, "Drone FPV");
+  assert.equal(imported.importedProfile.appName, "Simulatore Volo");
+  assert.equal(imported.importedProfile.gimbalConfig.manualZoom, 3.1);
+  assert.equal(imported.importedProfile.mouseConfig.sensitivity, 1.45);
+  // Safety check: imported profile must never auto-arm OS mouse movement
+  assert.equal(imported.importedProfile.mouseConfig.armed, false);
+  assert.equal(imported.store.archivedSessions.length, 1);
+  assert.equal(imported.store.archivedSessions[0].profileId, imported.importedProfile.id);
+});
+
 
 

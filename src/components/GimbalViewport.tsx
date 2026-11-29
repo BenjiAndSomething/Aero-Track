@@ -64,6 +64,8 @@ import {
   type TrackingBoxVisualState,
 } from "../engine/trackingLog";
 
+import type { TrackerKnowledgeSnapshot } from "../engine/profileStore";
+
 export interface GimbalViewportHandle {
   captureSensorFrameBase64: () => string | null;
   lockSensorBox: (box: NormalizedBox, label?: string) => void;
@@ -75,6 +77,8 @@ export interface GimbalViewportHandle {
   addReferencePhotos: (files: FileList | File[]) => Promise<number>;
   removeReferenceView: (viewId: string) => void;
   searchByReferences: () => boolean;
+  exportTrackerKnowledge: () => TrackerKnowledgeSnapshot;
+  loadTrackerKnowledge: (knowledge: TrackerKnowledgeSnapshot | null) => void;
   startRecording: () => boolean;
   stopRecording: () => void;
 }
@@ -257,24 +261,40 @@ export const GimbalViewport = forwardRef<
     };
   };
 
-  const getPreservedUserRefs = () =>
-    trackerRef.current.memoryBank.filter((v) => v.isUserReference);
+  const getPreservedProfileViews = () => {
+    const t = trackerRef.current;
+    // Keep uploaded photos, user corrections, and saved profile views when unlocking/re-locking
+    if (t.status === "idle") {
+      return t.memoryBank;
+    }
+    return t.memoryBank.filter((v) => v.isUserReference || v.isAnchor);
+  };
 
   const lockWithPreservedRefs = (
     buf: FrameBuffer,
     box: NormalizedBox,
     label?: string
   ) => {
+    const prev = trackerRef.current;
     trackerRef.current = initTrackerOnBox(
       buf,
       box,
-      label,
-      getPreservedUserRefs()
+      label || prev.label || "Soggetto selezionato",
+      getPreservedProfileViews(),
+      prev.negativeBank,
+      prev.correctionCount
     );
   };
 
   const resetToIdlePreservingRefs = () => {
-    trackerRef.current = createIdleTracker(getPreservedUserRefs());
+    const prev = trackerRef.current;
+    trackerRef.current = createIdleTracker(
+      prev.memoryBank,
+      prev.negativeBank,
+      prev.correctionCount,
+      prev.label,
+      prev.anchorSize
+    );
   };
 
   // Expose imperative actions to parent (AI lock, voice command lock, recording, capture, reference photos)
@@ -382,12 +402,34 @@ export const GimbalViewport = forwardRef<
       );
     },
     searchByReferences: () => {
-      const hasRefs = trackerRef.current.memoryBank.some(
-        (v) => v.isUserReference
-      );
-      if (!hasRefs) return false;
+      if (trackerRef.current.memoryBank.length === 0) return false;
       trackerRef.current = startSearchFromReferences(trackerRef.current);
       return true;
+    },
+    exportTrackerKnowledge: (): TrackerKnowledgeSnapshot => {
+      const t = trackerRef.current;
+      return {
+        memoryBank: t.memoryBank.slice(),
+        negativeBank: t.negativeBank.slice(),
+        correctionCount: t.correctionCount,
+        anchorSize: { ...t.anchorSize },
+        label: t.label,
+      };
+    },
+    loadTrackerKnowledge: (knowledge: TrackerKnowledgeSnapshot | null) => {
+      if (!knowledge) {
+        trackerRef.current = createIdleTracker();
+        gimbalRef.current = createInitialGimbalState(1.0);
+        return;
+      }
+      trackerRef.current = createIdleTracker(
+        knowledge.memoryBank,
+        knowledge.negativeBank,
+        knowledge.correctionCount,
+        knowledge.label,
+        knowledge.anchorSize
+      );
+      gimbalRef.current = createInitialGimbalState(1.0);
     },
     startRecording: () => {
       const canvas = displayCanvasRef.current;
@@ -430,9 +472,16 @@ export const GimbalViewport = forwardRef<
     },
   }));
 
-  // Reset tracker when switching input source or simulation scene
+  // Reset active tracking lock when switching input source or simulation scene (keep loaded profile memory)
   useEffect(() => {
-    trackerRef.current = createIdleTracker();
+    const prev = trackerRef.current;
+    trackerRef.current = createIdleTracker(
+      prev.memoryBank,
+      prev.negativeBank,
+      prev.correctionCount,
+      prev.label,
+      prev.anchorSize
+    );
     gimbalRef.current = createInitialGimbalState(1.0);
   }, [source, scene]);
 

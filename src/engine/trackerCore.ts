@@ -152,19 +152,25 @@ function createScratch(): ScratchBuffers {
 }
 
 export function createIdleTracker(
-  preservedUserRefs: AppearanceView[] = []
+  preservedViews: AppearanceView[] = [],
+  preservedNegatives: TargetSignature[] = [],
+  preservedCorrectionCount = 0,
+  preservedLabel = "",
+  preservedAnchorSize: { w: number; h: number } = { w: 0.1, h: 0.1 }
 ): TrackerState {
+  const bank = preservedViews.slice(0, MAX_MEMORY_VIEWS);
+  const negatives = preservedNegatives.slice(0, MAX_NEGATIVE_VIEWS);
   return {
     status: "idle",
-    box: { x: 0.45, y: 0.45, w: 0.1, h: 0.1 },
-    anchorSize: { w: 0.1, h: 0.1 },
+    box: { x: 0.45, y: 0.45, w: preservedAnchorSize.w, h: preservedAnchorSize.h },
+    anchorSize: { ...preservedAnchorSize },
     kalman: { x: 0.5, y: 0.5, vx: 0, vy: 0 },
-    signature: preservedUserRefs[0]?.signature ?? null,
-    memoryBank: preservedUserRefs.slice(0, MAX_MEMORY_VIEWS),
-    negativeBank: [],
-    correctionCount: 0,
-    activeViewId: null,
-    activePoseLabel: "",
+    signature: bank[0]?.signature ?? null,
+    memoryBank: bank,
+    negativeBank: negatives,
+    correctionCount: preservedCorrectionCount,
+    activeViewId: bank[0]?.id ?? null,
+    activePoseLabel: bank[0]?.poseLabel ?? "",
     baseHeadingRad: null,
     stepCount: 0,
     lastLearnedStep: 0,
@@ -176,7 +182,7 @@ export function createIdleTracker(
     scaleRatio: 1,
     depthTrend: "steady",
     lostSeconds: 0,
-    label: "",
+    label: preservedLabel,
     trail: [],
   };
 }
@@ -487,7 +493,9 @@ export function initTrackerOnBox(
   frame: FrameBuffer,
   rawBox: NormalizedBox,
   label = "Soggetto selezionato",
-  preservedUserRefs: AppearanceView[] = []
+  preservedViews: AppearanceView[] = [],
+  preservedNegatives: TargetSignature[] = [],
+  preservedCorrectionCount = 0
 ): TrackerState {
   const w = clamp(rawBox.w, 0.03, 0.65);
   const h = clamp(rawBox.h, 0.03, 0.65);
@@ -514,8 +522,9 @@ export function initTrackerOnBox(
     previewSize: PREVIEW_SIZE,
   };
 
-  const userRefs = preservedUserRefs
-    .filter((v) => v.isUserReference)
+  // Preserve user photos, saved corrections, and profile views (demoting old anchors to normal protected views)
+  const keptViews = preservedViews
+    .map((v) => (v.isAnchor ? { ...v, isAnchor: false } : v))
     .slice(0, MAX_MEMORY_VIEWS - 1);
 
   return {
@@ -524,9 +533,9 @@ export function initTrackerOnBox(
     anchorSize: { w, h },
     kalman: { x: cx, y: cy, vx: 0, vy: 0 },
     signature,
-    memoryBank: [anchorView, ...userRefs],
-    negativeBank: [],
-    correctionCount: 0,
+    memoryBank: [anchorView, ...keptViews],
+    negativeBank: preservedNegatives.slice(0, MAX_NEGATIVE_VIEWS),
+    correctionCount: preservedCorrectionCount,
     activeViewId: anchorView.id,
     activePoseLabel: "Iniziale",
     baseHeadingRad: null,
@@ -616,14 +625,16 @@ export function removeReferenceViewFromTracker(
  * manually drawing a box on screen.
  */
 export function startSearchFromReferences(prev: TrackerState): TrackerState {
+  if (prev.memoryBank.length === 0) return prev;
   const refs = prev.memoryBank.filter((v) => v.isUserReference);
-  if (refs.length === 0) return prev;
-  const primary = refs[0];
+  const primary = refs[0] ?? prev.memoryBank[0];
+  const bw = clamp(prev.anchorSize.w || 0.12, 0.04, 0.45);
+  const bh = clamp(prev.anchorSize.h || 0.16, 0.04, 0.45);
   return {
     ...prev,
     status: "lost",
-    box: { x: 0.44, y: 0.42, w: 0.12, h: 0.16 },
-    anchorSize: { w: 0.12, h: 0.16 },
+    box: { x: 0.5 - bw * 0.5, y: 0.5 - bh * 0.5, w: bw, h: bh },
+    anchorSize: { w: bw, h: bh },
     kalman: { x: 0.5, y: 0.5, vx: 0, vy: 0 },
     signature: primary.signature,
     activeViewId: primary.id,
@@ -631,7 +642,7 @@ export function startSearchFromReferences(prev: TrackerState): TrackerState {
     reacquireStreak: 0,
     pendingReacquireBox: null,
     lostSeconds: 2,
-    label: prev.label || "Soggetto da Foto",
+    label: prev.label || "Soggetto da Profilo",
   };
 }
 

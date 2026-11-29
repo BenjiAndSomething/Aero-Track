@@ -247,14 +247,14 @@ export function GimbalControlsPanel({
               Carica Foto Soggetto
             </button>
 
-            {telemetry.status === "idle" && userRefCount > 0 && (
+            {telemetry.status === "idle" && views.length > 0 && (
               <button
                 type="button"
                 onClick={onSearchByReferences}
                 className="inline-flex items-center justify-center gap-1 px-2.5 py-1.5 text-xs font-medium text-emerald-300 bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/40 rounded-md transition-colors whitespace-nowrap"
               >
                 <Search className="w-3.5 h-3.5" />
-                Cerca da Foto
+                {userRefCount > 0 ? "Cerca da Foto" : "Cerca da Profilo"}
               </button>
             )}
           </div>
