@@ -33,6 +33,15 @@ export interface LiveTrackFrame {
   timestamp: number;
 }
 
+export interface NegativeSummary {
+  id: string;
+  label: string;
+  hitCount: number;
+  previewRgb: number[];
+  previewSize: number;
+  previewDataUrl?: string;
+}
+
 export interface TelemetrySnapshot {
   status: TrackerStatus;
   label: string;
@@ -52,6 +61,7 @@ export interface TelemetrySnapshot {
   scaleRatio: number;
   depthTrend: DepthTrend;
   negativeCount?: number;
+  negatives?: NegativeSummary[];
   correctionCount?: number;
 }
 

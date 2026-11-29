@@ -872,7 +872,7 @@ export default function App() {
                 );
               }
               showNotice(
-                `Correzione #${corrCount} salvata nel profilo "${activeProfile.name}": impostore bloccato (${negCount}/12).`
+                `Correzione #${corrCount} salvata nel profilo "${activeProfile.name}": impostore bloccato (${negCount}/48).`
               );
             }}
             aiTargets={aiTargets}
@@ -1044,6 +1044,40 @@ export default function App() {
                 }}
                 correctionMode={correctionMode}
                 onToggleCorrectionMode={() => setCorrectionMode((v) => !v)}
+                onBlacklistCurrent={() => {
+                  const ok = viewportRef.current?.blacklistCurrent();
+                  if (ok) {
+                    const knowledge = viewportRef.current?.exportTrackerKnowledge();
+                    if (knowledge) {
+                      setProfileStore((prev) =>
+                        saveActiveProfileInStore(
+                          prev,
+                          knowledge,
+                          gimbalConfig,
+                          mouseConfig
+                        )
+                      );
+                    }
+                    showNotice(
+                      "Impostore bloccato con zona di esclusione 2,8s — ricerca del vero soggetto avviata."
+                    );
+                  }
+                }}
+                onRemoveNegative={(negativeId) => {
+                  viewportRef.current?.removeNegative(negativeId);
+                  const knowledge = viewportRef.current?.exportTrackerKnowledge();
+                  if (knowledge) {
+                    setProfileStore((prev) =>
+                      saveActiveProfileInStore(
+                        prev,
+                        knowledge,
+                        gimbalConfig,
+                        mouseConfig
+                      )
+                    );
+                  }
+                  showNotice("Impostore rimosso dalla blacklist.");
+                }}
                 onClearNegatives={() => {
                   viewportRef.current?.clearNegatives();
                   showNotice("Blacklist impostori azzerata.");

@@ -10,6 +10,7 @@ import {
   MAX_MEMORY_VIEWS,
   MAX_NEGATIVE_VIEWS,
   type AppearanceView,
+  type NegativeEntry,
   type TargetSignature,
 } from "./trackerCore";
 import {
@@ -60,9 +61,20 @@ export interface SerializedAppearanceView {
   previewDataUrl?: string;
 }
 
+export interface SerializedNegativeEntry {
+  id: string;
+  label: string;
+  signature: SerializedTargetSignature;
+  previewRgb: number[];
+  previewSize: number;
+  previewDataUrl?: string;
+  hitCount: number;
+  createdAt: number;
+}
+
 export interface TrackerKnowledgeSnapshot {
   memoryBank: AppearanceView[];
-  negativeBank: TargetSignature[];
+  negativeBank: NegativeEntry[];
   correctionCount: number;
   anchorSize: { w: number; h: number };
   label: string;
@@ -91,7 +103,7 @@ export interface TrackingProfile {
   gimbalConfig: GimbalConfig;
   mouseConfig: MouseBridgeConfig;
   views: SerializedAppearanceView[];
-  negatives: SerializedTargetSignature[];
+  negatives: Array<SerializedNegativeEntry | SerializedTargetSignature>;
   correctionCount: number;
   anchorSize: { w: number; h: number };
   label: string;
@@ -201,6 +213,65 @@ export function deserializeAppearanceView(
   };
 }
 
+export function serializeNegativeEntry(
+  entry: NegativeEntry
+): SerializedNegativeEntry {
+  return {
+    id: entry.id,
+    label: entry.label,
+    signature: serializeTargetSignature(entry.signature),
+    previewRgb: entry.previewRgb.slice(),
+    previewSize: entry.previewSize || 6,
+    previewDataUrl: entry.previewDataUrl,
+    hitCount: entry.hitCount || 1,
+    createdAt: entry.createdAt || Date.now(),
+  };
+}
+
+export function deserializeNegativeEntry(
+  raw: SerializedNegativeEntry | SerializedTargetSignature,
+  index = 0
+): NegativeEntry {
+  // Backward compatibility: support legacy v7 raw SerializedTargetSignature objects
+  if ("signature" in raw && raw.signature) {
+    return {
+      id: raw.id || `neg-restored-${index}`,
+      label: raw.label || `Imp. #${index + 1}`,
+      signature: deserializeTargetSignature(raw.signature),
+      previewRgb: Array.isArray(raw.previewRgb) ? raw.previewRgb.slice() : [],
+      previewSize: Number(raw.previewSize) || 6,
+      previewDataUrl: raw.previewDataUrl,
+      hitCount: Math.max(1, Number(raw.hitCount) || 1),
+      createdAt: Number(raw.createdAt) || Date.now(),
+    };
+  }
+  const sig = deserializeTargetSignature(raw as SerializedTargetSignature);
+  // Synthesize a 6x6 RGB preview swatch from the 12x12 signature so legacy impostors show thumbnails too
+  const previewRgb: number[] = [];
+  const pSize = sig.patchSize || 12;
+  for (let py = 0; py < 6; py++) {
+    const sy = Math.min(pSize - 1, Math.floor(((py + 0.5) / 6) * pSize));
+    for (let px = 0; px < 6; px++) {
+      const sx = Math.min(pSize - 1, Math.floor(((px + 0.5) / 6) * pSize));
+      const idx = sy * pSize + sx;
+      previewRgb.push(
+        Math.round(sig.patchR[idx] ?? sig.meanR ?? 40),
+        Math.round(sig.patchG[idx] ?? sig.meanG ?? 40),
+        Math.round(sig.patchB[idx] ?? sig.meanB ?? 48)
+      );
+    }
+  }
+  return {
+    id: `neg-legacy-${index}`,
+    label: `Imp. #${index + 1}`,
+    signature: sig,
+    previewRgb,
+    previewSize: 6,
+    hitCount: 1,
+    createdAt: Date.now(),
+  };
+}
+
 export function extractProfileKnowledge(
   profile: TrackingProfile
 ): TrackerKnowledgeSnapshot {
@@ -210,7 +281,7 @@ export function extractProfileKnowledge(
       .map(deserializeAppearanceView),
     negativeBank: profile.negatives
       .slice(0, MAX_NEGATIVE_VIEWS)
-      .map(deserializeTargetSignature),
+      .map((n, idx) => deserializeNegativeEntry(n, idx)),
     correctionCount: Number(profile.correctionCount) || 0,
     anchorSize:
       profile.anchorSize &&
@@ -319,7 +390,7 @@ export function saveActiveProfileInStore(
       .map(serializeAppearanceView),
     negatives: knowledge.negativeBank
       .slice(0, MAX_NEGATIVE_VIEWS)
-      .map(serializeTargetSignature),
+      .map(serializeNegativeEntry),
     correctionCount: knowledge.correctionCount,
     anchorSize: { ...knowledge.anchorSize },
     label: knowledge.label || active.label,

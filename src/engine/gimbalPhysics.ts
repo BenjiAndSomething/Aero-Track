@@ -23,6 +23,7 @@ export interface GimbalConfig {
   manualZoom: number; // 1.0 to 3.5
   autoZoom: boolean;
   leadLookAhead: number; // 0 to 0.6 seconds of predictive velocity framing
+  ignoreHudEdges?: boolean; // Exclude outer HUD corners/strips during global Re-ID
 }
 
 export interface GimbalState {
@@ -61,6 +62,7 @@ export const DEFAULT_GIMBAL_CONFIG: GimbalConfig = {
   manualZoom: 1.9,
   autoZoom: true,
   leadLookAhead: 0.22,
+  ignoreHudEdges: true,
 };
 
 export function createInitialGimbalState(initialZoom = 1.0): GimbalState {

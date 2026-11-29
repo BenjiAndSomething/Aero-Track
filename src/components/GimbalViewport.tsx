@@ -34,12 +34,14 @@ import {
 import {
   addReferenceViewToTracker,
   applyUserCorrection,
+  blacklistCurrentTarget,
   clearNegativeBank,
   createIdleTracker,
   createReferenceViewFromFrame,
   fitBoxAroundPoint,
   initTrackerOnBox,
   memorizeCurrentView,
+  removeNegativeFromTracker,
   removeReferenceViewFromTracker,
   resetLearnedViews,
   startSearchFromReferences,
@@ -73,6 +75,8 @@ export interface GimbalViewportHandle {
   resetCamera: () => void;
   memorizeView: (customPose?: string) => boolean;
   resetMemory: () => void;
+  blacklistCurrent: () => boolean;
+  removeNegative: (negativeId: string) => void;
   clearNegatives: () => void;
   addReferencePhotos: (files: FileList | File[]) => Promise<number>;
   removeReferenceView: (viewId: string) => void;
@@ -331,6 +335,19 @@ export const GimbalViewport = forwardRef<
     },
     resetMemory: () => {
       trackerRef.current = resetLearnedViews(trackerRef.current);
+    },
+    blacklistCurrent: () => {
+      if (trackerRef.current.status === "idle") return false;
+      const buf = readAnalysisBuffer();
+      if (!buf) return false;
+      trackerRef.current = blacklistCurrentTarget(trackerRef.current, buf);
+      return true;
+    },
+    removeNegative: (negativeId: string) => {
+      trackerRef.current = removeNegativeFromTracker(
+        trackerRef.current,
+        negativeId
+      );
     },
     clearNegatives: () => {
       trackerRef.current = clearNegativeBank(trackerRef.current);
@@ -756,7 +773,9 @@ export const GimbalViewport = forwardRef<
           height: ANALYSIS_H,
           data: imgData.data,
         };
-        trackerRef.current = stepTracker(trackerRef.current, buf, dt);
+        trackerRef.current = stepTracker(trackerRef.current, buf, dt, {
+          ignoreHudEdges: curConfig.ignoreHudEdges !== false,
+        });
       }
 
       // 2b. Stream low-latency (~33Hz) un-letterboxed target coordinates to Mouse OS Bridge
@@ -845,7 +864,8 @@ export const GimbalViewport = forwardRef<
           Math.hypot(t.kalman.vx * SENSOR_W, t.kalman.vy * SENSOR_H)
         );
         const memKey = t.memoryBank.map((v) => `${v.id}:${v.matchCount}`).join(",");
-        const nextKey = `${t.status}|${boxVisual.code}|${t.label}|${t.activePoseLabel}|${memKey}|${t.negativeBank.length}|${t.correctionCount}|${Math.round(t.confidence * 100)}|${t.scaleRatio.toFixed(2)}|${g.zoom.toFixed(2)}|${g.panDeg.toFixed(1)}|${g.tiltDeg.toFixed(1)}|${speedPx}`;
+        const negKey = t.negativeBank.map((n) => `${n.id}:${n.hitCount}`).join(",");
+        const nextKey = `${t.status}|${boxVisual.code}|${t.label}|${t.activePoseLabel}|${memKey}|${negKey}|${t.correctionCount}|${Math.round(t.confidence * 100)}|${t.scaleRatio.toFixed(2)}|${g.zoom.toFixed(2)}|${g.panDeg.toFixed(1)}|${g.tiltDeg.toFixed(1)}|${speedPx}`;
         const heartbeatDue =
           t.status !== "idle" && now - lastForcedLogPush >= 500;
         if (nextKey !== lastTelemetryKey || heartbeatDue) {
@@ -880,6 +900,14 @@ export const GimbalViewport = forwardRef<
             scaleRatio: t.scaleRatio,
             depthTrend: t.depthTrend,
             negativeCount: t.negativeBank.length,
+            negatives: t.negativeBank.map((n) => ({
+              id: n.id,
+              label: n.label,
+              hitCount: n.hitCount,
+              previewRgb: n.previewRgb,
+              previewSize: n.previewSize,
+              previewDataUrl: n.previewDataUrl,
+            })),
             correctionCount: t.correctionCount,
           };
           pushTelemetry(snapshot);

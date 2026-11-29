@@ -11,12 +11,18 @@ import {
 import {
   addReferenceViewToTracker,
   applyUserCorrection,
+  blacklistCurrentTarget,
   clearNegativeBank,
   createReferenceViewFromFrame,
   fitBoxAroundPoint,
   initTrackerOnBox,
+  insertNegativeEntry,
+  isInsideHudEdgeZone,
   MAX_MEMORY_VIEWS,
+  MAX_NEGATIVE_VIEWS,
   memorizeCurrentView,
+  MIN_SCALE_RATIO,
+  removeNegativeFromTracker,
   removeReferenceViewFromTracker,
   resetLearnedViews,
   stepTracker,
@@ -24,7 +30,9 @@ import {
 } from "./trackerCore";
 import {
   createInitialMouseControllerState,
+  DEFAULT_HOTKEY_BINDINGS,
   DEFAULT_MOUSE_BRIDGE_CONFIG,
+  generateLocalBridgeScript,
   isLocalhostBridgeUrl,
   stepMouseController,
 } from "./mouseBridge";
@@ -1228,6 +1236,252 @@ test("v7 profile JSON bundle export/import preserves views, settings, and associ
   assert.equal(imported.store.archivedSessions.length, 1);
   assert.equal(imported.store.archivedSessions[0].profileId, imported.importedProfile.id);
 });
+
+test("v8 48-slot frequency-aware impostor blacklist deduplicates, protects frequent impostors, and supports single-item removal", () => {
+  assert.equal(MAX_NEGATIVE_VIEWS, 48);
+  const w = 120;
+  const h = 80;
+  const box = { x: 0.35, y: 0.35, w: 0.14, h: 0.16 };
+
+  // Create a recurring bright-green impostor and hit it 3 times
+  const recurringFrame = makeSyntheticFrameMulti(w, h, [
+    { ...box, color: [35, 225, 90], stripe: "horizontal" },
+  ]);
+  const recurringTracker = initTrackerOnBox(recurringFrame, box, "Imp");
+  const recurringView = recurringTracker.memoryBank[0];
+
+  const makeNeg = (id: string, label: string, view: typeof recurringView) => ({
+    id,
+    label,
+    signature: view.signature,
+    previewRgb: view.previewRgb,
+    previewSize: view.previewSize,
+    hitCount: 1,
+    createdAt: Date.now(),
+  });
+
+  let bank = insertNegativeEntry([], makeNeg("neg-rec-1", "Imp. #1", recurringView));
+  bank = insertNegativeEntry(bank, makeNeg("neg-rec-2", "Imp. #2", recurringView));
+  bank = insertNegativeEntry(bank, makeNeg("neg-rec-3", "Imp. #3", recurringView));
+  assert.equal(bank.length, 1, "Near-identical impostor must deduplicate");
+  assert.equal(bank[0].hitCount, 3, "Duplicate impostor must bump hitCount");
+  const recurringId = bank[0].id;
+
+  // Fill bank with 64 maximally distinct RGB colors (4x4x4 cube) -> must cap at 48 AND preserve the recurring hitCount=3 impostor!
+  const levels = [20, 95, 175, 250];
+  let fillIdx = 0;
+  for (const r of levels) {
+    for (const g of levels) {
+      for (const b of levels) {
+        const f = makeSyntheticFrameMulti(w, h, [
+          { ...box, color: [r, g, b], stripe: fillIdx % 2 === 0 ? "vertical" : "none" },
+        ]);
+        const t = initTrackerOnBox(f, box, `N${fillIdx}`);
+        bank = insertNegativeEntry(bank, makeNeg(`neg-fill-${fillIdx}`, `Imp. #${fillIdx + 2}`, t.memoryBank[0]));
+        fillIdx++;
+      }
+    }
+  }
+
+  assert.equal(bank.length, MAX_NEGATIVE_VIEWS);
+  assert.ok(
+    bank.some((n) => n.id === recurringId && n.hitCount >= 3),
+    "Frequent recurring impostor must survive eviction past 48 slots"
+  );
+
+  // Removing a single impostor removes only that item
+  const trackerWithNegs = { ...recurringTracker, negativeBank: bank };
+  const afterRemove = removeNegativeFromTracker(trackerWithNegs, recurringId);
+  assert.equal(afterRemove.negativeBank.length, MAX_NEGATIVE_VIEWS - 1);
+  assert.equal(
+    afterRemove.negativeBank.some((n) => n.id === recurringId),
+    false
+  );
+});
+
+test("v8 blacklistCurrentTarget sets 2.8s spatial exclusion zone so tracker never immediately re-locks same impostor", () => {
+  const w = 160;
+  const h = 90;
+  const trueBox = { x: 0.2, y: 0.4, w: 0.12, h: 0.14 };
+  const impBox = { x: 0.62, y: 0.4, w: 0.12, h: 0.14 };
+  const trueRed: [number, number, number] = [235, 40, 62];
+  const impOrange: [number, number, number] = [242, 130, 38];
+
+  const frameBoth = makeSyntheticFrameMulti(w, h, [
+    { ...trueBox, color: trueRed, stripe: "horizontal" },
+    { ...impBox, color: impOrange, stripe: "vertical" },
+  ]);
+
+  // Tracker starts on true subject, then accidentally ends up over impostor box
+  let tracker = initTrackerOnBox(frameBoth, trueBox, "Target");
+  tracker = {
+    ...tracker,
+    box: impBox,
+    kalman: { ...tracker.kalman, x: impBox.x + impBox.w / 2, y: impBox.y + impBox.h / 2 },
+  };
+
+  // User presses Num 2 (Blocca Impostore)
+  tracker = blacklistCurrentTarget(tracker, frameBoth);
+  assert.equal(tracker.status, "lost");
+  assert.equal(tracker.negativeBank.length, 1);
+  assert.equal(tracker.exclusionZones.length, 1);
+  assert.ok(tracker.exclusionZones[0].remainingSec >= 2.5);
+
+  // Even if ONLY the impostor (shifted slightly by 1.5%) is visible for the next 1.5s, tracker MUST NOT re-lock it!
+  const shiftedImpFrame = makeSyntheticFrameMulti(w, h, [
+    { x: impBox.x + 0.015, y: impBox.y - 0.01, w: impBox.w, h: impBox.h, color: impOrange, stripe: "vertical" },
+  ]);
+  for (let i = 0; i < 30; i++) {
+    tracker = stepTracker(tracker, shiftedImpFrame, 0.05);
+  }
+  assert.notEqual(
+    tracker.status,
+    "locked",
+    "Tracker must not immediately re-lock a blacklisted impostor inside exclusion zone"
+  );
+});
+
+test("v8 Roblox 3D center correction records visually different impostor even when spatially near center", () => {
+  const w = 160;
+  const h = 90;
+  const centerBox = { x: 0.44, y: 0.43, w: 0.12, h: 0.14 };
+  const impostorFrame = makeSyntheticFrameMulti(w, h, [
+    { ...centerBox, color: [55, 200, 95], stripe: "vertical" },
+  ]);
+  const trueFrame = makeSyntheticFrameMulti(w, h, [
+    { ...centerBox, color: [235, 42, 65], stripe: "horizontal" },
+  ]);
+
+  // Tracker is locked on green impostor at screen center; user turns 3D camera so true red target is now at center and presses Num 1!
+  const prevGreen = initTrackerOnBox(impostorFrame, centerBox, "RobloxPlayer");
+  assert.equal(prevGreen.negativeBank.length, 0);
+
+  const afterCenter = applyUserCorrection(prevGreen, trueFrame, {
+    x: centerBox.x + 0.005,
+    y: centerBox.y,
+    w: centerBox.w,
+    h: centerBox.h,
+  });
+  assert.equal(afterCenter.status, "locked");
+  assert.equal(afterCenter.correctionCount, 1);
+  assert.ok(
+    afterCenter.negativeBank.length >= 1,
+    "Expected visually different 3D center correction to blacklist previous impostor"
+  );
+});
+
+test("v8 minimum scale floor (0.65x) prevents box collapse and ignoreHudEdges blocks top-left corner HUD false Re-ID", () => {
+  assert.equal(MIN_SCALE_RATIO, 0.65);
+  assert.equal(isInsideHudEdgeZone(0.09, 0.04), true, "Top-left Roblox HUD corner must be flagged");
+  assert.equal(isInsideHudEdgeZone(0.92, 0.90), true, "Bottom-right minimap corner must be flagged");
+  assert.equal(isInsideHudEdgeZone(0.5, 0.5), false, "Center gameplay area must not be flagged");
+
+  const w = 160;
+  const h = 90;
+  const startRect = { x: 0.42, y: 0.4, w: 0.14, h: 0.16 };
+  const red: [number, number, number] = [235, 42, 68];
+
+  let tracker = initTrackerOnBox(
+    makeSyntheticFrameMulti(w, h, [{ ...startRect, color: red, stripe: "horizontal" }]),
+    startRect,
+    "ShrinkTest"
+  );
+
+  // Shrink subject drastically down to 0.35x -> tracker box must stay clamped >= 0.65x!
+  for (let i = 1; i <= 26; i++) {
+    const sc = Math.max(0.35, 1 - i * 0.03);
+    const nw = startRect.w * sc;
+    const nh = startRect.h * sc;
+    tracker = stepTracker(
+      tracker,
+      makeSyntheticFrameMulti(w, h, [
+        { x: 0.49 - nw / 2, y: 0.48 - nh / 2, w: nw, h: nh, color: red, stripe: "horizontal" },
+      ]),
+      1 / 30,
+      { ignoreHudEdges: true }
+    );
+  }
+  assert.ok(
+    tracker.scaleRatio >= MIN_SCALE_RATIO - 0.02,
+    `Expected scaleRatio >= ${MIN_SCALE_RATIO}, got ${tracker.scaleRatio}`
+  );
+
+  // Now simulate lost state where a matching red icon sits in the TOP-LEFT HUD corner (0.04, 0.02)
+  let hudTracker = initTrackerOnBox(
+    makeSyntheticFrameMulti(w, h, [{ x: 0.45, y: 0.45, w: 0.1, h: 0.12, color: red, stripe: "horizontal" }]),
+    { x: 0.45, y: 0.45, w: 0.1, h: 0.12 },
+    "HudGuard"
+  );
+  hudTracker = { ...hudTracker, status: "lost", lostSeconds: 2.0, reacquireStreak: 0, pendingReacquireBox: null };
+
+  const hudIconOnlyFrame = makeSyntheticFrameMulti(w, h, [
+    { x: 0.03, y: 0.02, w: 0.1, h: 0.12, color: red, stripe: "horizontal" },
+  ]);
+  for (let i = 0; i < 12; i++) {
+    hudTracker = stepTracker(hudTracker, hudIconOnlyFrame, 1 / 30, { ignoreHudEdges: true });
+  }
+  assert.notEqual(
+    hudTracker.status,
+    "locked",
+    "ignoreHudEdges must prevent global Re-ID from locking onto a top-left corner HUD icon"
+  );
+});
+
+test("v8 profileStore migrates legacy v7 raw signature negatives seamlessly and v8 Python bridge uses NumPad 1/2/3 defaults", () => {
+  // Legacy v7 raw signature migration test
+  const frame = makeSyntheticFrameMulti(120, 80, [
+    { x: 0.3, y: 0.3, w: 0.16, h: 0.18, color: [220, 90, 40], stripe: "vertical" },
+  ]);
+  const t = initTrackerOnBox(frame, { x: 0.3, y: 0.3, w: 0.16, h: 0.18 }, "Leg");
+  const store = createInitialProfileStore(1_700_000_000_000);
+  const prof = getActiveProfile(store);
+  const sig = t.memoryBank[0].signature;
+  // Inject a legacy v7 raw SerializedTargetSignature (no `.signature` wrapper) into `prof.negatives`
+  const legacyProf = {
+    ...prof,
+    negatives: [
+      {
+        patchSize: sig.patchSize,
+        patchR: Array.from(sig.patchR),
+        patchG: Array.from(sig.patchG),
+        patchB: Array.from(sig.patchB),
+        lumaCentered: Array.from(sig.lumaCentered),
+        lumaNorm: sig.lumaNorm,
+        gradX: Array.from(sig.gradX),
+        gradY: Array.from(sig.gradY),
+        gradNorm: sig.gradNorm,
+        weights: Array.from(sig.weights),
+        histogram: Array.from(sig.histogram),
+        discWeights: Array.from(sig.discWeights),
+        scaleCtxR: Array.from(sig.scaleCtxR),
+        scaleCtxG: Array.from(sig.scaleCtxG),
+        scaleCtxB: Array.from(sig.scaleCtxB),
+        meanR: sig.meanR,
+        meanG: sig.meanG,
+        meanB: sig.meanB,
+      } as unknown as (typeof prof.negatives)[number],
+    ],
+  };
+  const extracted = extractProfileKnowledge(legacyProf);
+  assert.equal(extracted.negativeBank.length, 1);
+  assert.equal(extracted.negativeBank[0].hitCount, 1);
+  assert.ok(extracted.negativeBank[0].previewRgb.length > 0, "Legacy negative must synthesize visible swatch");
+
+  // Verify v8 defaults & generated Python bridge script
+  assert.equal(DEFAULT_HOTKEY_BINDINGS.correctAuto, "NUMPAD1");
+  assert.equal(DEFAULT_HOTKEY_BINDINGS.blacklist, "NUMPAD2");
+  assert.equal(DEFAULT_HOTKEY_BINDINGS.pause, "NUMPAD3");
+
+  const pyScript = generateLocalBridgeScript(8765);
+  assert.ok(pyScript.includes("VK_NUMPAD1"), "Python bridge must support NumPad VK codes");
+  assert.ok(pyScript.includes('"correctAuto": "NUMPAD1"'), "Default correctAuto must be NUMPAD1");
+  assert.ok(pyScript.includes('"blacklist": "NUMPAD2"'), "Default blacklist must be NUMPAD2");
+  assert.ok(pyScript.includes('"pause": "NUMPAD3"'), "Default pause must be NUMPAD3");
+  assert.ok(pyScript.includes("MAX_NEG = 48"), "Standalone console must use 48-slot impostor blacklist");
+  assert.ok(pyScript.includes("lNorm:") && pyScript.includes("discW:"), "Standalone console must serialize real lNorm/discW keys losslessly");
+  assert.ok(pyScript.includes("negGalleryWrap"), "Standalone console must include visible impostor thumbnail gallery");
+});
+
 
 
 

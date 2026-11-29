@@ -132,7 +132,7 @@ export function MouseBridgePanel({
           >
             {isConnected
               ? bridgePausedByF8
-                ? "In pausa (F8)"
+                ? "In pausa (Num 3)"
                 : bridgeUserOverride
                   ? "Mano utente (pausa)"
                   : `Connesso${bridgeOs ? ` · ${bridgeOs}` : ""}`
@@ -224,7 +224,7 @@ export function MouseBridgePanel({
               Abilita invio input mouse reale
             </span>
             <span className="text-[11px] text-slate-500">
-              Invia comandi solo con soggetto agganciato · Premi F8 per pausa rapida
+              Invia comandi solo con soggetto agganciato · Premi Num 3 per pausa rapida
             </span>
           </label>
           <button
@@ -576,7 +576,7 @@ export function MouseBridgePanel({
           className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded text-xs font-semibold bg-[#172030] hover:bg-[#1E2A3F] text-amber-300 border border-amber-400/35 transition-colors"
         >
           <Download className="w-3.5 h-3.5" />
-          Scarica aerotrack_local.py (v7 Profili PC + Sessioni + Tasti In-Game)
+          Scarica aerotrack_local.py (v8 Anti-Impostore 48 Slot + NumPad)
         </button>
 
         <div className="flex items-center justify-between gap-2 px-2.5 py-2 bg-[#090C11] border border-[#1E2736] rounded font-mono text-[10px] text-slate-300">
@@ -600,7 +600,7 @@ export function MouseBridgePanel({
         <div className="flex items-start gap-2 text-[11px] text-slate-500 leading-snug pt-0.5">
           <ShieldAlert className="w-3.5 h-3.5 text-slate-400 shrink-0 mt-0.5" />
           <span>
-            Profili, correzioni e log separati per sessione si salvano in automatico sul PC in <span className="font-mono text-slate-300">aerotrack_profiles.json</span>. In gioco: <span className="font-mono text-slate-300">F9</span>/<span className="font-mono text-slate-300">Mouse4</span> correggi sul cursore, <span className="font-mono text-slate-300">F10</span> centro mirino 3D, <span className="font-mono text-slate-300">F7</span> blocca impostore, <span className="font-mono text-slate-300">F8</span> pausa.
+            Profili, blacklist 48 impostori con miniature e log si salvano in <span className="font-mono text-slate-300">aerotrack_profiles.json</span>. Tasti NumPad (F1-F12 disattivati di default, personalizzabili nella console): <span className="font-mono text-slate-300">Num 1</span>/<span className="font-mono text-slate-300">Mouse4</span> correggi auto (3D centro / 2D cursore), <span className="font-mono text-slate-300">Num 2</span> blocca impostore, <span className="font-mono text-slate-300">Num 3</span> pausa, <span className="font-mono text-slate-300">Num 4</span>/<span className="font-mono text-slate-300">5</span> opzionali.
           </span>
         </div>
       </section>

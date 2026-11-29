@@ -18,6 +18,24 @@ import type { LiveTrackFrame } from "../types/tracking";
 
 export type MouseControlMode = "relative_fps" | "absolute_cursor";
 
+export interface HotkeyBindings {
+  correctAuto: string;
+  blacklist: string;
+  pause: string;
+  correctCursor: string;
+  correctCenter: string;
+  useMouse4: boolean;
+}
+
+export const DEFAULT_HOTKEY_BINDINGS: HotkeyBindings = {
+  correctAuto: "NUMPAD1",
+  blacklist: "NUMPAD2",
+  pause: "NUMPAD3",
+  correctCursor: "NUMPAD4",
+  correctCenter: "NUMPAD5",
+  useMouse4: true,
+};
+
 export interface MouseBridgeConfig {
   armed: boolean;
   mode: MouseControlMode;
@@ -31,6 +49,7 @@ export interface MouseBridgeConfig {
   minConfidence: number; // 0.50 .. 0.90
   invertY: boolean;
   aimOffsetY: number; // -0.25 .. +0.25 relative to box height
+  hotkeys?: HotkeyBindings;
 }
 
 export const DEFAULT_MOUSE_BRIDGE_CONFIG: MouseBridgeConfig = {
@@ -46,6 +65,7 @@ export const DEFAULT_MOUSE_BRIDGE_CONFIG: MouseBridgeConfig = {
   minConfidence: 0.62,
   invertY: false,
   aimOffsetY: 0,
+  hotkeys: { ...DEFAULT_HOTKEY_BINDINGS },
 };
 
 export interface MouseControllerState {
@@ -394,7 +414,7 @@ function buildStandaloneLocalHtml(): string {
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width,initial-scale=1" />
-<title>AeroTrack Locale v7 — Profili, Sessioni, Anti-Errore &amp; Tasti In-Game</title>
+<title>AeroTrack Locale v8 — Anti-Impostore 48 Slot, NumPad &amp; Profili PC</title>
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
   body { background: #090C11; color: #F1F5F9; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; min-height: 100vh; display: flex; flex-direction: column; }
@@ -410,7 +430,7 @@ function buildStandaloneLocalHtml(): string {
   .overlay { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; background: rgba(9,12,17,0.88); text-align: center; padding: 24px; }
   .overlay.hidden { display: none; }
   .overlay h2 { font-size: 16px; font-weight: 600; }
-  .overlay p { font-size: 12px; color: #94A3B8; max-width: 480px; line-height: 1.5; }
+  .overlay p { font-size: 12px; color: #94A3B8; max-width: 500px; line-height: 1.5; }
   .toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 9px 12px; background: #111620; border: 1px solid #1E2736; border-radius: 8px; }
   .btn-row { display: flex; flex-wrap: wrap; gap: 7px; align-items: center; }
   button { font: inherit; font-size: 12px; font-weight: 600; padding: 6px 11px; border-radius: 6px; border: 1px solid #1E2736; background: #0D1118; color: #E2E8F0; cursor: pointer; transition: 0.15s; white-space: nowrap; }
@@ -424,7 +444,7 @@ function buildStandaloneLocalHtml(): string {
   button.emerald:hover:not(:disabled) { background: rgba(16,185,129,0.24); }
   button.danger { background: rgba(244,63,94,0.14); color: #FDA4AF; border-color: rgba(244,63,94,0.4); }
   button.active { background: rgba(245,158,11,0.15); color: #FCD34D; border-color: rgba(245,158,11,0.7); }
-  aside { width: 374px; flex-shrink: 0; background: #111620; border: 1px solid #1E2736; border-radius: 8px; padding: 14px; display: flex; flex-direction: column; gap: 11px; max-height: calc(100vh - 78px); overflow-y: auto; }
+  aside { width: 382px; flex-shrink: 0; background: #111620; border: 1px solid #1E2736; border-radius: 8px; padding: 14px; display: flex; flex-direction: column; gap: 11px; max-height: calc(100vh - 78px); overflow-y: auto; }
   .sec { display: flex; flex-direction: column; gap: 7px; padding-bottom: 10px; border-bottom: 1px solid #1E2736; }
   .sec:last-child { border-bottom: none; padding-bottom: 0; }
   .sec-head { display: flex; justify-content: space-between; align-items: baseline; font-size: 12px; font-weight: 600; color: #CBD5E1; }
@@ -440,16 +460,19 @@ function buildStandaloneLocalHtml(): string {
   .switch-row small { display: block; font-size: 11px; color: #64748B; margin-top: 2px; }
   input[type=checkbox] { width: 18px; height: 18px; accent-color: #10B981; cursor: pointer; }
   .hint { font-size: 11px; color: #94A3B8; line-height: 1.45; }
-  .hk-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; }
-  .hk-item { background: #0D1118; border: 1px solid #1E2736; border-radius: 5px; padding: 5px 7px; font-size: 10.5px; color: #94A3B8; display: flex; align-items: center; gap: 6px; }
-  .hk-key { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-weight: 700; color: #FCD34D; background: #1A2232; border: 1px solid #2A364B; border-radius: 4px; padding: 1px 5px; font-size: 10px; }
+  .hk-rows { display: flex; flex-direction: column; gap: 5px; }
+  .hk-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; background: #0D1118; border: 1px solid #1E2736; border-radius: 5px; padding: 4px 7px; font-size: 11px; color: #CBD5E1; }
+  .hk-row select { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 10.5px; font-weight: 600; color: #FCD34D; background: #141C2B; border: 1px solid #2A364B; padding: 3px 6px; width: 112px; }
   .gallery { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; max-height: 126px; overflow-y: auto; padding-right: 2px; }
+  .neg-gallery { display: grid; grid-template-columns: repeat(5, 1fr); gap: 5px; max-height: 118px; overflow-y: auto; padding-right: 2px; }
   .vcard { position: relative; background: #0B0F17; border: 1px solid #1E2736; border-radius: 5px; padding: 3px; display: flex; flex-direction: column; align-items: center; gap: 3px; }
   .vcard.photo { border-color: rgba(56,189,248,0.55); }
   .vcard.corr { border-color: rgba(245,158,11,0.7); }
+  .vcard.neg { border-color: rgba(244,63,94,0.45); background: rgba(244,63,94,0.06); }
   .vcard.active { border-color: #10B981; }
   .vcard img { width: 100%; aspect-ratio: 1/1; object-fit: cover; border-radius: 3px; display: block; }
   .vcard span { font-size: 9.5px; color: #CBD5E1; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .vcard.neg span { color: #FDA4AF; }
   .vcard .del { position: absolute; top: -4px; right: -4px; width: 16px; height: 16px; padding: 0; border-radius: 99px; font-size: 10px; line-height: 14px; background: #0D1118; border: 1px solid #475569; color: #CBD5E1; }
   .vcard .del:hover { color: #FB7185; border-color: #FB7185; }
   .tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; padding-bottom: 8px; border-bottom: 1px solid #1E2736; }
@@ -479,8 +502,8 @@ function buildStandaloneLocalHtml(): string {
 </head>
 <body>
 <header>
-  <div class="brand">AeroTrack Locale · v7 Profili, Sessioni &amp; Tasti In-Game</div>
-  <div id="bridgeStatus" class="badge">Bridge Attivo · Tasti In-Game ON</div>
+  <div class="brand">AeroTrack Locale · v8 Anti-Impostore 48 Slot &amp; NumPad</div>
+  <div id="bridgeStatus" class="badge">Bridge Attivo · Num 1 / Num 2 / Num 3</div>
 </header>
 <main>
   <section class="stage">
@@ -488,7 +511,7 @@ function buildStandaloneLocalHtml(): string {
       <canvas id="view" width="1280" height="720"></canvas>
       <div id="overlay" class="overlay">
         <h2>Seleziona la finestra del gioco o lo schermo</h2>
-        <p>Motore v7 con Profili salvati su PC (viste, foto e impostori bloccati), log separati per ogni sessione e correzione istantanea da dentro il gioco senza Alt-Tab (F9 · F10 · Mouse4 · F7).</p>
+        <p>Motore v8 con Blacklist Impostori da 48 slot e miniature visibili, zona esclusione 2.8s anti-riaggancio, protezione bordi HUD e tasti in-game su tastierino numerico (<strong style="color:#FCD34D">Num 1</strong> Correggi · <strong style="color:#FDA4AF">Num 2</strong> Blocca Impostore · <strong style="color:#CBD5E1">Num 3</strong> Pausa).</p>
         <div class="btn-row">
           <button id="btnStartOverlay" class="primary">Seleziona Gioco / Schermo</button>
           <button id="btnPhotoOverlay" class="sky">Carica Foto Soggetto</button>
@@ -504,7 +527,7 @@ function buildStandaloneLocalHtml(): string {
         <button id="btnSearchPhotos" class="emerald" disabled>Cerca da Foto</button>
       </div>
       <div class="btn-row">
-        <button id="btnMarkError" class="danger" disabled>Segna Errore (F7)</button>
+        <button id="btnMarkError" class="danger" disabled>Blocca Impostore (Num 2)</button>
         <button id="btnResetMem" disabled>Azzera Auto</button>
         <button id="btnUnlock" class="danger" disabled>Sblocca (Esc)</button>
       </div>
@@ -515,8 +538,8 @@ function buildStandaloneLocalHtml(): string {
       <span class="legend-item"><span class="swatch" style="background:#F59E0B"></span>Bassa conf.</span>
       <span class="legend-item"><span class="swatch" style="background:#38BDF8"></span>Nuova vista AI</span>
       <span class="legend-item"><span class="swatch" style="background:#F97316"></span>Ricerca</span>
-      <span class="legend-item"><span class="swatch" style="background:#F43F5E"></span>Perso / Errore</span>
-      <span class="legend-item"><span class="swatch" style="background:#A78BFA"></span>Mano / Pausa F8</span>
+      <span class="legend-item"><span class="swatch" style="background:#F43F5E"></span>Perso / Impostore</span>
+      <span class="legend-item"><span class="swatch" style="background:#A78BFA"></span><span id="legPauseTxt">Mano / Pausa Num 3</span></span>
     </div>
   </section>
 
@@ -542,8 +565,8 @@ function buildStandaloneLocalHtml(): string {
       </div>
       <form id="profCreateForm" class="prof-form hidden">
         <span style="font-size:11px;font-weight:600;color:#FCD34D">Nuovo Profilo &amp; Sessione Separata</span>
-        <input id="inpProfName" type="text" placeholder="Nome profilo (es. Gioco FPS - Boss)" required />
-        <input id="inpProfApp" type="text" placeholder="Gioco / App (es. Valorant, Fortnite)" />
+        <input id="inpProfName" type="text" placeholder="Nome profilo (es. Roblox - Boss)" required />
+        <input id="inpProfApp" type="text" placeholder="Gioco / App (es. Roblox, Valorant)" />
         <div class="prof-row">
           <button type="submit" class="primary" style="flex:1">Crea Profilo &amp; Avvia</button>
           <button id="btnProfCancel" type="button">Annulla</button>
@@ -560,37 +583,52 @@ function buildStandaloneLocalHtml(): string {
     <div id="paneCtrl" class="tab-pane" style="display:flex;flex-direction:column;gap:11px">
       <div class="sec">
         <div class="sec-head">
-          <span>Telemetria v7</span>
+          <span>Telemetria v8</span>
           <span id="statusText" class="mono" style="color:#94A3B8">Pronto</span>
         </div>
         <div class="grid2">
           <div class="metric"><span>Confidenza</span><span id="mConf" class="mono">--%</span></div>
           <div class="metric"><span>Memoria Aspetti</span><span id="mMem" class="mono">0/16</span></div>
           <div class="metric"><span>Scala / Distanza</span><span id="mScale" class="mono" style="color:#E2E8F0">1.00x · Stabile</span></div>
-          <div class="metric"><span>Impostori Bloccati</span><span id="mNeg" class="mono" style="color:#F59E0B">0/12 · 0 corr.</span></div>
+          <div class="metric"><span>Impostori Bloccati</span><span id="mNeg" class="mono" style="color:#FDA4AF">0/48 · 0 corr.</span></div>
         </div>
       </div>
 
       <div class="sec">
         <div class="sec-head">
-          <span>Correzione In-Game (Senza Alt-Tab)</span>
-          <button id="btnClearNeg" style="padding:2px 7px;font-size:10px" disabled>Azzera Errori</button>
+          <span>Tasti In-Game (NumPad · Zero Conflitti F1-F12)</span>
         </div>
-        <div class="hk-grid">
-          <div class="hk-item"><span class="hk-key">F9</span><span>Correggi su cursore</span></div>
-          <div class="hk-item"><span class="hk-key">F10</span><span>Correggi centro 3D</span></div>
-          <div class="hk-item"><span class="hk-key">Mouse4</span><span>Correggi auto</span></div>
-          <div class="hk-item"><span class="hk-key">F7</span><span>Blocca impostore</span></div>
+        <div class="hk-rows">
+          <div class="hk-row"><span>Correggi Auto (3D Centro / 2D Cursore)</span><select id="hkCorrectAuto" aria-label="Tasto Correggi Auto"></select></div>
+          <div class="hk-row"><span>Blocca Impostore &amp; Cerca</span><select id="hkBlacklist" aria-label="Tasto Blocca Impostore"></select></div>
+          <div class="hk-row"><span>Pausa / Riprendi Mouse OS</span><select id="hkPause" aria-label="Tasto Pausa Mouse"></select></div>
+          <div class="hk-row"><span>Forza Correggi su Cursore</span><select id="hkCorrectCursor" aria-label="Tasto Correggi Cursore"></select></div>
+          <div class="hk-row"><span>Forza Correggi su Centro 3D</span><select id="hkCorrectCenter" aria-label="Tasto Correggi Centro 3D"></select></div>
         </div>
-        <p class="hint">Ogni correzione memorizza l&apos;oggetto sbagliato nella blacklist impostori, ripulisce le viste sbagliate e salva il vero soggetto. Funziona anche <strong style="color:#E2E8F0">Shift+Click</strong> sul video.</p>
         <div class="switch-row">
-          <span>Usa tasto laterale Mouse4</span>
+          <span>Usa anche tasto laterale Mouse4 (Auto)</span>
           <input id="chkMouse4" type="checkbox" checked />
         </div>
         <div class="switch-row">
           <span>Beep audio di conferma in gioco</span>
           <input id="chkBeep" type="checkbox" checked />
         </div>
+        <div class="switch-row">
+          <div>
+            <span>Ignora bordi / HUD in Re-ID</span>
+            <small>Evita falsi agganci su chat, minimappa e menu agli angoli</small>
+          </div>
+          <input id="chkIgnoreHud" type="checkbox" checked />
+        </div>
+      </div>
+
+      <div class="sec">
+        <div class="sec-head">
+          <span>Blacklist Impostori (<span id="negCountHead" class="mono">0/48</span>)</span>
+          <button id="btnClearNeg" style="padding:2px 7px;font-size:10px" disabled>Azzera Tutti</button>
+        </div>
+        <div id="negGalleryWrap" class="neg-gallery"></div>
+        <p id="negGalleryEmpty" class="hint">Nessun impostore memorizzato. Premi <strong style="color:#FDA4AF">Num 2</strong> in gioco (o <strong style="color:#FCD34D">Num 1</strong> / Shift+Click sul vero soggetto) per bloccare e vedere qui le miniature rifiutate.</p>
       </div>
 
       <div class="sec">
@@ -607,7 +645,7 @@ function buildStandaloneLocalHtml(): string {
         <div class="switch-row">
           <div>
             <strong style="color:#F8FAFC">Abilita Input Mouse OS Reale</strong>
-            <small>Stato motore: <span id="mEngage" class="mono">FERMO</span> · F8 = pausa</small>
+            <small>Stato motore: <span id="mEngage" class="mono">FERMO</span> · <span id="armPauseHint">Num 3</span> = pausa</small>
           </div>
           <input id="chkArmed" type="checkbox" />
         </div>
@@ -712,7 +750,21 @@ function buildStandaloneLocalHtml(): string {
 <video id="vid" playsinline muted style="display:none"></video>
 <script>
 (() => {
-  const SW = 1280, SH = 720, AW = 300, AH = 168, P = 10, PLEN = P * P, BINS = 24, CTX_N = 8, CTX_LEN = 64, MAX_BANK = 16, MAX_NEG = 12;
+  const SW = 1280, SH = 720, AW = 300, AH = 168, P = 10, PLEN = P * P, BINS = 24, CTX_N = 8, CTX_LEN = 64, MAX_BANK = 16, MAX_NEG = 48, MIN_SCALE = 0.65, EXCL_SEC = 2.8;
+  const HK_OPTIONS = [
+    ["NONE", "Disattivo"],
+    ["NUMPAD1", "Num 1"], ["NUMPAD2", "Num 2"], ["NUMPAD3", "Num 3"],
+    ["NUMPAD4", "Num 4"], ["NUMPAD5", "Num 5"], ["NUMPAD6", "Num 6"],
+    ["NUMPAD7", "Num 7"], ["NUMPAD8", "Num 8"], ["NUMPAD9", "Num 9"], ["NUMPAD0", "Num 0"],
+    ["NUMPAD_DIV", "Num /"], ["NUMPAD_MUL", "Num *"], ["NUMPAD_SUB", "Num -"], ["NUMPAD_ADD", "Num +"], ["NUMPAD_DEC", "Num ."],
+    ["MOUSE4", "Mouse4"], ["MOUSE5", "Mouse5"],
+    ["F7", "F7"], ["F8", "F8"], ["F9", "F9"], ["F10", "F10"]
+  ];
+  const DEFAULT_HK = { correctAuto: "NUMPAD1", blacklist: "NUMPAD2", pause: "NUMPAD3", correctCursor: "NUMPAD4", correctCenter: "NUMPAD5" };
+  function hkLabel(code) {
+    const f = HK_OPTIONS.find(o => o[0] === code);
+    return f ? f[1] : (code || "Disattivo");
+  }
   const view = document.getElementById("view");
   const ctx = view.getContext("2d");
   const vid = document.getElementById("vid");
@@ -735,7 +787,11 @@ function buildStandaloneLocalHtml(): string {
     for (let i = 0; i < PLEN; i++) W[i] /= s;
   }
 
-  const cfg = { armed: false, mode: "relative_fps", sens: 0.65, smooth: 0.45, dead: 16, minM: 5, antiW: 0.65, maxStep: 22, minC: 0.58, invY: false, useMouse4: true, beep: true };
+  const cfg = {
+    armed: false, mode: "relative_fps", sens: 0.65, smooth: 0.45, dead: 16, minM: 5, antiW: 0.65, maxStep: 22, minC: 0.58,
+    invY: false, useMouse4: true, beep: true, ignoreHud: true,
+    hotkeys: { ...DEFAULT_HK }
+  };
   let stream = null, contentRect = { x: 0, y: 0, w: 1, h: 1 };
   let drag = { active: false, x0: 0, y0: 0, x1: 0, y1: 0 };
   let userPhotos = []; // Persisted user-uploaded reference photos across locks/unlocks
@@ -743,9 +799,16 @@ function buildStandaloneLocalHtml(): string {
   let ctl = { init: false, fx: 0.5, fy: 0.5, fvx: 0, fvy: 0, engaged: false, ax: 0.5, ay: 0.5, pendX: 0, pendY: 0, prevEX: 0, prevEY: 0, prevDx: 0, prevDy: 0 };
   let lastCmd = { active: false, engaged: false, nx: 0.5, ny: 0.5, dx: 0, dy: 0 };
   let inFlight = false, pausedF8 = false, userHandOverride = false, bridgeErr = false;
-  let photoSeq = 0, learnFlashUntil = 0, hudToast = { text: "", until: 0 };
+  let photoSeq = 0, negSeq = 0, learnFlashUntil = 0, hudToast = { text: "", until: 0 };
   let logWinMin = 5, logFilter = "all", viewSessId = "live";
-  const LOCAL_STORE_KEY = "aerotrack_local_v7_profiles";
+  const LOCAL_STORE_KEY = "aerotrack_local_v8_profiles";
+  function cloneCfgForProfile() {
+    return {
+      mode: cfg.mode, sens: cfg.sens, smooth: cfg.smooth, dead: cfg.dead, minM: cfg.minM, antiW: cfg.antiW,
+      maxStep: cfg.maxStep, minC: cfg.minC, invY: cfg.invY, useMouse4: cfg.useMouse4, beep: cfg.beep,
+      ignoreHud: cfg.ignoreHud, hotkeys: { ...cfg.hotkeys }
+    };
+  }
   function makeDefaultProfile(now) {
     return {
       id: "profile-default",
@@ -753,7 +816,7 @@ function buildStandaloneLocalHtml(): string {
       appName: "Gioco / Desktop",
       createdAt: now || Date.now(),
       updatedAt: now || Date.now(),
-      cfg: { mode: cfg.mode, sens: cfg.sens, smooth: cfg.smooth, dead: cfg.dead, minM: cfg.minM, antiW: cfg.antiW, maxStep: cfg.maxStep, minC: cfg.minC, invY: cfg.invY, useMouse4: cfg.useMouse4, beep: cfg.beep },
+      cfg: cloneCfgForProfile(),
       anchorSize: { w: 0.1, h: 0.1 },
       views: [],
       negatives: [],
@@ -773,7 +836,7 @@ function buildStandaloneLocalHtml(): string {
       prevStatus: tr ? tr.status : "idle", prevCode: "idle", prevBankLen: tr ? tr.bank.length : 0
     };
   }
-  let pStore = { version: 7, activeProfileId: "profile-default", profiles: [makeDefaultProfile()], sessions: [] };
+  let pStore = { version: 8, activeProfileId: "profile-default", profiles: [makeDefaultProfile()], sessions: [] };
   let sess = makeFreshSession(pStore.profiles[0]);
   let saveTimer = null;
   const STATE_HEX = { idle: "#64748B", optimal: "#10B981", warning: "#F59E0B", learning: "#38BDF8", searching: "#F97316", error: "#F43F5E", override: "#A78BFA" };
@@ -791,25 +854,55 @@ function buildStandaloneLocalHtml(): string {
     if (!s) return null;
     return {
       r: roundF32(s.r, 1), g: roundF32(s.g, 1), b: roundF32(s.b, 1),
-      lc: roundF32(s.lc, 2), ln: Math.round((s.ln || 0) * 1000) / 1000,
-      gx: roundF32(s.gx, 2), gy: roundF32(s.gy, 2), gn: Math.round((s.gn || 0) * 1000) / 1000,
-      hist: roundF32(s.hist, 4), dw: roundF32(s.dw, 3),
-      mr: Math.round((s.mr || 0) * 10) / 10, mg: Math.round((s.mg || 0) * 10) / 10, mb: Math.round((s.mb || 0) * 10) / 10,
-      ctxR: roundF32(s.ctxR, 1), ctxG: roundF32(s.ctxG, 1), ctxB: roundF32(s.ctxB, 1)
+      lc: roundF32(s.lc, 3), lNorm: Math.round((s.lNorm || 0) * 10000) / 10000,
+      gx: roundF32(s.gx, 3), gy: roundF32(s.gy, 3), gNorm: Math.round((s.gNorm || 0) * 10000) / 10000,
+      hist: roundF32(s.hist, 4), discW: s.discW ? roundF32(s.discW, 3) : null,
+      meanR: Math.round((s.meanR || 0) * 10) / 10, meanG: Math.round((s.meanG || 0) * 10) / 10, meanB: Math.round((s.meanB || 0) * 10) / 10,
+      ctxR: s.ctxR ? roundF32(s.ctxR, 1) : null, ctxG: s.ctxG ? roundF32(s.ctxG, 1) : null, ctxB: s.ctxB ? roundF32(s.ctxB, 1) : null
     };
   }
   function deserSig(d) {
     if (!d) return null;
+    const r = Float32Array.from(d.r || []), g = Float32Array.from(d.g || []), b = Float32Array.from(d.b || []);
+    if (r.length !== PLEN) return null;
+    const lc = Float32Array.from(d.lc || []);
+    const gx = Float32Array.from(d.gx || []), gy = Float32Array.from(d.gy || []);
+    const hist = Float32Array.from(d.hist || []);
+    let lNorm = Number(d.lNorm !== undefined ? d.lNorm : d.ln) || 0;
+    let gNorm = Number(d.gNorm !== undefined ? d.gNorm : d.gn) || 0;
+    if (lNorm <= 0 && lc.length === PLEN) {
+      let s = 0; for (let i = 0; i < PLEN; i++) s += lc[i] * lc[i] * W[i];
+      lNorm = Math.sqrt(s);
+    }
+    if (gNorm <= 0 && gx.length === PLEN && gy.length === PLEN) {
+      let s = 0; for (let i = 0; i < PLEN; i++) s += (gx[i] * gx[i] + gy[i] * gy[i]) * W[i];
+      gNorm = Math.sqrt(s);
+    }
+    const rawDw = d.discW || d.dw;
+    let meanR = Number(d.meanR !== undefined ? d.meanR : d.mr) || 0;
+    let meanG = Number(d.meanG !== undefined ? d.meanG : d.mg) || 0;
+    let meanB = Number(d.meanB !== undefined ? d.meanB : d.mb) || 0;
+    if (meanR === 0 && meanG === 0 && meanB === 0) {
+      for (let i = 0; i < PLEN; i++) { meanR += r[i] * W[i]; meanG += g[i] * W[i]; meanB += b[i] * W[i]; }
+    }
     return {
-      r: Float32Array.from(d.r || []), g: Float32Array.from(d.g || []), b: Float32Array.from(d.b || []),
-      lc: Float32Array.from(d.lc || []), ln: Number(d.ln) || 0,
-      gx: Float32Array.from(d.gx || []), gy: Float32Array.from(d.gy || []), gn: Number(d.gn) || 0,
-      hist: Float32Array.from(d.hist || []), dw: Float32Array.from(d.dw || []),
-      mr: Number(d.mr) || 0, mg: Number(d.mg) || 0, mb: Number(d.mb) || 0,
+      r, g, b, lc, lNorm, gx, gy, gNorm, hist,
+      discW: rawDw && rawDw.length === BINS ? Float32Array.from(rawDw) : null,
+      meanR, meanG, meanB,
       ctxR: d.ctxR && d.ctxR.length ? Float32Array.from(d.ctxR) : null,
       ctxG: d.ctxG && d.ctxG.length ? Float32Array.from(d.ctxG) : null,
       ctxB: d.ctxB && d.ctxB.length ? Float32Array.from(d.ctxB) : null
     };
+  }
+  function synthThumbFromSig(sig) {
+    if (!sig || !sig.r || sig.r.length !== PLEN) return "";
+    const cell = 48 / P;
+    for (let y = 0; y < P; y++) for (let x = 0; x < P; x++) {
+      const i = y * P + x;
+      tCtx.fillStyle = "rgb(" + Math.round(sig.r[i]) + "," + Math.round(sig.g[i]) + "," + Math.round(sig.b[i]) + ")";
+      tCtx.fillRect(Math.floor(x * cell), Math.floor(y * cell), Math.ceil(cell), Math.ceil(cell));
+    }
+    return tCan.toDataURL("image/jpeg", 0.72);
   }
   function serView(v) {
     return { id: v.id, label: v.label, isAnchor: Boolean(v.isAnchor), isPhoto: Boolean(v.isPhoto), isCorrection: Boolean(v.isCorrection), sig: serSig(v.sig), scale: v.scale || 1, heading: typeof v.heading === "number" ? v.heading : null, hits: v.hits || 1, step: v.step || 0, thumb: v.thumb || "" };
@@ -817,14 +910,29 @@ function buildStandaloneLocalHtml(): string {
   function deserView(v) {
     return { id: v.id, label: v.label || "Vista", isAnchor: Boolean(v.isAnchor), isPhoto: Boolean(v.isPhoto), isCorrection: Boolean(v.isCorrection), sig: deserSig(v.sig), scale: Number(v.scale) || 1, heading: typeof v.heading === "number" ? v.heading : null, hits: Number(v.hits) || 1, step: Number(v.step) || 0, thumb: v.thumb || "" };
   }
+  function serNeg(n) {
+    if (!n || !n.sig) return null;
+    return { id: n.id, label: n.label, hits: n.hits || 1, thumb: n.thumb || "", sig: serSig(n.sig) };
+  }
+  function deserNeg(raw, idx) {
+    if (!raw) return null;
+    if (raw.sig) {
+      const s = deserSig(raw.sig);
+      if (!s) return null;
+      return { id: raw.id || ("neg-" + idx), label: raw.label || ("Imp. #" + (idx + 1)), hits: Number(raw.hits) || 1, thumb: raw.thumb || synthThumbFromSig(s), sig: s };
+    }
+    const legSig = deserSig(raw);
+    if (!legSig) return null;
+    return { id: "neg-leg-" + idx, label: "Imp. #" + (idx + 1), hits: 1, thumb: synthThumbFromSig(legSig), sig: legSig };
+  }
   function snapshotActiveProfileToStore() {
     const prof = getActiveProf();
     if (!prof) return;
     prof.updatedAt = Date.now();
-    prof.cfg = { mode: cfg.mode, sens: cfg.sens, smooth: cfg.smooth, dead: cfg.dead, minM: cfg.minM, antiW: cfg.antiW, maxStep: cfg.maxStep, minC: cfg.minC, invY: cfg.invY, useMouse4: cfg.useMouse4, beep: cfg.beep };
+    prof.cfg = cloneCfgForProfile();
     prof.anchorSize = { w: tr.anchorSize.w || 0.1, h: tr.anchorSize.h || 0.1 };
     prof.views = tr.bank.slice(0, MAX_BANK).map(serView);
-    prof.negatives = tr.negBank.slice(0, MAX_NEG).map(serSig).filter(Boolean);
+    prof.negatives = tr.negBank.slice(0, MAX_NEG).map(serNeg).filter(Boolean);
     prof.corrCount = tr.corrCount || 0;
   }
   function archiveCurrentSessToStore() {
@@ -860,6 +968,38 @@ function buildStandaloneLocalHtml(): string {
     if (saveTimer) clearTimeout(saveTimer);
     saveTimer = setTimeout(() => persistStoreNow(true), 450);
   }
+  function pushBridgeConfig() {
+    fetch("/config", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ beep: cfg.beep, useMouse4: cfg.useMouse4, hotkeys: cfg.hotkeys })
+    }).catch(() => {});
+  }
+  function populateHotkeySelects() {
+    ["hkCorrectAuto", "hkBlacklist", "hkPause", "hkCorrectCursor", "hkCorrectCenter"].forEach(id => {
+      const sel = document.getElementById(id);
+      if (!sel || sel.options.length) return;
+      HK_OPTIONS.forEach(([val, lbl]) => {
+        const opt = document.createElement("option");
+        opt.value = val; opt.textContent = lbl;
+        sel.appendChild(opt);
+      });
+    });
+  }
+  function syncHotkeysUi() {
+    populateHotkeySelects();
+    document.getElementById("hkCorrectAuto").value = cfg.hotkeys.correctAuto;
+    document.getElementById("hkBlacklist").value = cfg.hotkeys.blacklist;
+    document.getElementById("hkPause").value = cfg.hotkeys.pause;
+    document.getElementById("hkCorrectCursor").value = cfg.hotkeys.correctCursor;
+    document.getElementById("hkCorrectCenter").value = cfg.hotkeys.correctCenter;
+    const blLbl = hkLabel(cfg.hotkeys.blacklist);
+    const pLbl = hkLabel(cfg.hotkeys.pause);
+    document.getElementById("btnMarkError").textContent = "Blocca Impostore (" + blLbl + ")";
+    document.getElementById("legPauseTxt").textContent = "Mano / Pausa " + pLbl;
+    document.getElementById("armPauseHint").textContent = pLbl;
+    updateBridgeBadge();
+  }
   function syncCfgSlidersFromState() {
     document.getElementById("modeRel").className = cfg.mode === "relative_fps" ? "active" : "";
     document.getElementById("modeAbs").className = cfg.mode === "absolute_cursor" ? "active" : "";
@@ -875,10 +1015,13 @@ function buildStandaloneLocalHtml(): string {
     document.getElementById("chkInvY").checked = Boolean(cfg.invY);
     document.getElementById("chkMouse4").checked = cfg.useMouse4 !== false;
     document.getElementById("chkBeep").checked = cfg.beep !== false;
+    document.getElementById("chkIgnoreHud").checked = cfg.ignoreHud !== false;
+    syncHotkeysUi();
   }
   function applyProfileToTracker(prof) {
     const views = Array.isArray(prof.views) ? prof.views.slice(0, MAX_BANK).map(deserView).filter(v => v.sig) : [];
-    const negs = Array.isArray(prof.negatives) ? prof.negatives.slice(0, MAX_NEG).map(deserSig).filter(Boolean) : [];
+    const negs = Array.isArray(prof.negatives) ? prof.negatives.slice(0, MAX_NEG).map((n, i) => deserNeg(n, i)).filter(Boolean) : [];
+    negSeq = Math.max(negSeq, negs.length);
     userPhotos = views.filter(v => v.isPhoto);
     if (prof.cfg) {
       cfg.mode = prof.cfg.mode || "relative_fps";
@@ -891,7 +1034,10 @@ function buildStandaloneLocalHtml(): string {
       cfg.invY = Boolean(prof.cfg.invY);
       cfg.useMouse4 = prof.cfg.useMouse4 !== false;
       cfg.beep = prof.cfg.beep !== false;
+      cfg.ignoreHud = prof.cfg.ignoreHud !== false;
+      cfg.hotkeys = prof.cfg.hotkeys ? { ...DEFAULT_HK, ...prof.cfg.hotkeys } : { ...DEFAULT_HK };
       syncCfgSlidersFromState();
+      pushBridgeConfig();
     }
     tr = {
       status: "idle",
@@ -903,6 +1049,7 @@ function buildStandaloneLocalHtml(): string {
       baseHeading: null, activeIdx: 0, streak: 0, pending: null,
       bank: views,
       negBank: negs,
+      exclZones: [],
       corrCount: Number(prof.corrCount) || 0,
       trail: []
     };
@@ -953,7 +1100,7 @@ function buildStandaloneLocalHtml(): string {
     } catch (e) {}
     if (!loaded) {
       try {
-        const raw = localStorage.getItem(LOCAL_STORE_KEY);
+        const raw = localStorage.getItem(LOCAL_STORE_KEY) || localStorage.getItem("aerotrack_local_v7_profiles");
         if (raw) {
           const d = JSON.parse(raw);
           if (d && Array.isArray(d.profiles) && d.profiles.length) loaded = d;
@@ -962,7 +1109,7 @@ function buildStandaloneLocalHtml(): string {
     }
     if (loaded) {
       pStore = {
-        version: 7,
+        version: 8,
         activeProfileId: loaded.activeProfileId || loaded.profiles[0].id,
         profiles: loaded.profiles,
         sessions: Array.isArray(loaded.sessions) ? loaded.sessions : []
@@ -973,6 +1120,9 @@ function buildStandaloneLocalHtml(): string {
       if (act.views.length || act.negatives.length) {
         pushLogEvent("info", "learning", "Profilo Ripristinato: " + act.name, act.views.length + " viste e " + act.negatives.length + " impostori caricati dal PC");
       }
+    } else {
+      syncCfgSlidersFromState();
+      pushBridgeConfig();
     }
     renderProfileSelectors();
   }
@@ -985,7 +1135,7 @@ function buildStandaloneLocalHtml(): string {
     if (tr.status === "idle") return { code: "idle", tag: "PRONTO", hex: "#64748B", fill: "rgba(100,116,139,0.1)", trail: "rgba(100,116,139,0.3)", dashed: false };
     if (bridgeErr) return { code: "error", tag: "ERRORE BRIDGE", hex: "#F43F5E", fill: "rgba(244,63,94,0.16)", trail: "rgba(244,63,94,0.45)", dashed: true };
     if (tr.status === "lost") return { code: "error", tag: "PERSO / RE-ID", hex: "#F43F5E", fill: "rgba(244,63,94,0.15)", trail: "rgba(244,63,94,0.45)", dashed: true };
-    if (pausedF8 || userHandOverride) return { code: "override", tag: pausedF8 ? "PAUSA F8" : "MANO UTENTE", hex: "#A78BFA", fill: "rgba(167,139,250,0.14)", trail: "rgba(167,139,250,0.45)", dashed: false };
+    if (pausedF8 || userHandOverride) return { code: "override", tag: pausedF8 ? ("PAUSA " + hkLabel(cfg.hotkeys.pause)) : "MANO UTENTE", hex: "#A78BFA", fill: "rgba(167,139,250,0.14)", trail: "rgba(167,139,250,0.45)", dashed: false };
     if (tr.status === "searching") return { code: "searching", tag: "RICERCA", hex: "#F97316", fill: "rgba(249,115,22,0.14)", trail: "rgba(249,115,22,0.45)", dashed: true };
     if (now < learnFlashUntil) return { code: "learning", tag: "NUOVA VISTA", hex: "#38BDF8", fill: "rgba(56,189,248,0.16)", trail: "rgba(56,189,248,0.55)", dashed: false };
     if (tr.conf < 0.76) return { code: "warning", tag: "CONF. BASSA", hex: "#F59E0B", fill: "rgba(245,158,11,0.14)", trail: "rgba(245,158,11,0.48)", dashed: false };
@@ -1118,6 +1268,7 @@ function buildStandaloneLocalHtml(): string {
       streak: 0, pending: null,
       bank: keepBank,
       negBank: keepNeg,
+      exclZones: [],
       corrCount: keepCorr,
       trail: []
     };
@@ -1258,6 +1409,36 @@ function buildStandaloneLocalHtml(): string {
     return 0.30 * zSim + 0.25 * rgbSim + 0.32 * hSim + 0.13 * gSim;
   }
 
+  function compareNegMatch(cand, negSig) {
+    if (!cand || !negSig) return 0;
+    const aligned = compareSigs(cand, negSig);
+    let hSim = 0;
+    for (let k = 0; k < BINS; k++) {
+      if (cand.hist[k] > 0 && negSig.hist[k] > 0) hSim += Math.sqrt(cand.hist[k] * negSig.hist[k]);
+    }
+    // 5x5 coarse pooled RGB (2x2 blocks from 10x10 patch) for shift/rotation tolerance
+    let coarseD = 0;
+    for (let gy = 0; gy < 5; gy++) {
+      const y0 = gy * 2;
+      for (let gx = 0; gx < 5; gx++) {
+        const x0 = gx * 2;
+        const i0 = y0 * P + x0, i1 = i0 + 1, i2 = i0 + P, i3 = i2 + 1;
+        const cr1 = (cand.r[i0] + cand.r[i1] + cand.r[i2] + cand.r[i3]) * 0.25;
+        const cg1 = (cand.g[i0] + cand.g[i1] + cand.g[i2] + cand.g[i3]) * 0.25;
+        const cb1 = (cand.b[i0] + cand.b[i1] + cand.b[i2] + cand.b[i3]) * 0.25;
+        const cr2 = (negSig.r[i0] + negSig.r[i1] + negSig.r[i2] + negSig.r[i3]) * 0.25;
+        const cg2 = (negSig.g[i0] + negSig.g[i1] + negSig.g[i2] + negSig.g[i3]) * 0.25;
+        const cb2 = (negSig.b[i0] + negSig.b[i1] + negSig.b[i2] + negSig.b[i3]) * 0.25;
+        coarseD += (Math.abs(cr1 - cr2) + Math.abs(cg1 - cg2) + Math.abs(cb1 - cb2)) / 765;
+      }
+    }
+    const coarseSim = Math.max(0, 1 - (coarseD / 25) * 2.15);
+    const meanD = (Math.abs(cand.meanR - negSig.meanR) + Math.abs(cand.meanG - negSig.meanG) + Math.abs(cand.meanB - negSig.meanB)) / 765;
+    const meanSim = Math.max(0, 1 - meanD * 2.1);
+    const shiftInv = 0.48 * hSim + 0.34 * coarseSim + 0.18 * meanSim;
+    return Math.max(aligned, shiftInv * 0.96, 0.55 * aligned + 0.45 * shiftInv);
+  }
+
   function scoreGallery(cand, bank, negBank) {
     let best = -1, bestVis = 0, bestH = 0, idH = 0, bestIdx = 0;
     for (let v = 0; v < bank.length; v++) {
@@ -1287,18 +1468,22 @@ function buildStandaloneLocalHtml(): string {
       const comb = 0.27 * zSim + 0.23 * rgbSim + 0.34 * discH + 0.16 * gSim;
       if (comb > best) { best = comb; bestVis = vis; bestH = vHist; bestIdx = v; }
     }
-    let negSim = 0;
+    const rawBest = Math.max(0, best);
+    let negSim = 0, negIdx = -1;
     if (negBank && negBank.length) {
       for (let n = 0; n < negBank.length; n++) {
-        const ns = compareSigs(cand, negBank[n]);
-        if (ns > negSim) negSim = ns;
+        const nSig = negBank[n] && negBank[n].sig ? negBank[n].sig : negBank[n];
+        const ns = compareNegMatch(cand, nSig);
+        if (ns > negSim) { negSim = ns; negIdx = n; }
       }
-      if (negSim > 0.56) {
-        const pen = Math.pow((negSim - 0.56) / 0.44, 1.35) * 0.44;
-        best = Math.max(0, best - pen);
+      if (negSim > 0.50) {
+        const pen = Math.pow((negSim - 0.50) / 0.50, 1.25) * 0.52;
+        const relMargin = rawBest - negSim;
+        const marginPen = relMargin < 0.15 ? (0.15 - relMargin) * 0.75 : 0;
+        best = Math.max(0, best - pen - marginPen);
       }
     }
-    return { comb: best, vis: bestVis, bestH, idH, bestIdx, negSim };
+    return { comb: Math.max(0, best), rawBest, vis: bestVis, bestH, idH, bestIdx, negSim, negIdx };
   }
 
   function makeBoxThumb(box) {
@@ -1335,6 +1520,69 @@ function buildStandaloneLocalHtml(): string {
     return deg > 0 ? "Retro Dx" : "Retro Sx";
   }
 
+  function insertNegEntry(sig, thumb) {
+    if (!sig) return;
+    let bestI = -1, bestS = 0;
+    for (let i = 0; i < tr.negBank.length; i++) {
+      const s = compareNegMatch(tr.negBank[i].sig, sig);
+      if (s > bestS) { bestS = s; bestI = i; }
+    }
+    if (bestI >= 0 && bestS > 0.85) {
+      tr.negBank[bestI].hits = (tr.negBank[bestI].hits || 1) + 1;
+      if (thumb && !tr.negBank[bestI].thumb) tr.negBank[bestI].thumb = thumb;
+      return;
+    }
+    negSeq++;
+    const entry = {
+      id: "neg-" + Date.now() + "-" + negSeq,
+      label: "Imp. #" + negSeq,
+      hits: 1,
+      thumb: thumb || synthThumbFromSig(sig),
+      sig
+    };
+    if (tr.negBank.length < MAX_NEG) {
+      tr.negBank.push(entry);
+      return;
+    }
+    let evict = 0, minHits = Infinity;
+    for (let i = 0; i < tr.negBank.length; i++) {
+      const h = tr.negBank[i].hits || 1;
+      if (h < minHits) { minHits = h; evict = i; }
+    }
+    tr.negBank[evict] = entry;
+  }
+
+  function renderNegGallery() {
+    const wrap = document.getElementById("negGalleryWrap");
+    const empty = document.getElementById("negGalleryEmpty");
+    const head = document.getElementById("negCountHead");
+    if (head) head.textContent = tr.negBank.length + "/" + MAX_NEG;
+    if (!wrap) return;
+    wrap.innerHTML = "";
+    if (empty) empty.style.display = tr.negBank.length ? "none" : "block";
+    tr.negBank.forEach(n => {
+      const card = document.createElement("div");
+      card.className = "vcard neg";
+      const thumbUrl = n.thumb || synthThumbFromSig(n.sig);
+      if (thumbUrl) {
+        const im = document.createElement("img");
+        im.src = thumbUrl; im.alt = n.label;
+        card.appendChild(im);
+      }
+      const sp = document.createElement("span");
+      sp.textContent = (n.hits || 1) > 1 ? (n.label + " ×" + n.hits) : n.label;
+      card.appendChild(sp);
+      const del = document.createElement("button");
+      del.className = "del"; del.textContent = "×"; del.title = "Rimuovi impostore dalla blacklist";
+      del.onclick = () => {
+        tr.negBank = tr.negBank.filter(x => x.id !== n.id);
+        renderGallery(); syncButtons(); scheduleDiskSave();
+      };
+      card.appendChild(del);
+      wrap.appendChild(card);
+    });
+  }
+
   function renderGallery() {
     const wrap = document.getElementById("galleryWrap");
     const empty = document.getElementById("galleryEmpty");
@@ -1365,6 +1613,7 @@ function buildStandaloneLocalHtml(): string {
       }
       wrap.appendChild(card);
     });
+    renderNegGallery();
     document.getElementById("mMem").textContent = tr.bank.length + "/" + MAX_BANK;
     document.getElementById("mNeg").textContent = tr.negBank.length + "/" + MAX_NEG + " · " + tr.corrCount + " corr.";
   }
@@ -1377,14 +1626,30 @@ function buildStandaloneLocalHtml(): string {
     hudToast = { text, until: performance.now() + 2600 };
   }
 
-  function recordImpostorAndDepoison(imgData) {
-    const wrongSig = extractPatch(imgData, AW, AH, tr.box.x * AW, tr.box.y * AH, tr.box.w * AW, tr.box.h * AH, false);
-    if (!tr.negBank.some(n => compareSigs(n, wrongSig) > 0.90)) {
-      tr.negBank.push(wrongSig);
-      if (tr.negBank.length > MAX_NEG) tr.negBank.shift();
-    }
-    // De-poison ANY view (including a mistakenly clicked anchor) that resembles the rejected impostor
-    tr.bank = tr.bank.filter(v => compareSigs(v.sig, wrongSig) < 0.78);
+  function addExclusionZone(box) {
+    if (!tr.exclZones) tr.exclZones = [];
+    tr.exclZones.push({
+      cx: box.x + box.w / 2,
+      cy: box.y + box.h / 2,
+      r: Math.max(0.055, Math.max(box.w, box.h) * 0.80),
+      ttl: EXCL_SEC
+    });
+    if (tr.exclZones.length > 8) tr.exclZones.shift();
+  }
+
+  function recordImpostorAndDepoison(imgData, trueSigOpt, overrideSig, skipExclZone) {
+    const wrongSig = overrideSig || extractPatch(imgData, AW, AH, tr.box.x * AW, tr.box.y * AH, tr.box.w * AW, tr.box.h * AH, false);
+    const thumb = overrideSig ? synthThumbFromSig(overrideSig) : makeBoxThumb(tr.box);
+    insertNegEntry(wrongSig, thumb);
+    if (!skipExclZone) addExclusionZone(tr.box);
+    // Strict de-poisoning: remove any auto-learned view matching the impostor >= 0.68 (unless strongly matching true subject)
+    tr.bank = tr.bank.filter(v => {
+      if (v.isPhoto) return true;
+      const simImp = compareNegMatch(v.sig, wrongSig);
+      if (trueSigOpt && compareSigs(v.sig, trueSigOpt) >= 0.78) return true;
+      if (v.isAnchor || v.isCorrection) return simImp < 0.76;
+      return simImp < 0.68;
+    });
   }
 
   function applyCorrectionBox(box, sourceTag) {
@@ -1398,13 +1663,20 @@ function buildStandaloneLocalHtml(): string {
       showHudToast("Aggancio rapido (" + sourceTag + ")");
       return;
     }
-    // Only blacklist old box if user pointed somewhere distinct from current box
+    const trueSig = extractPatch(img, AW, AH, x * AW, y * AH, w * AW, h * AH, true);
     const oldCx = tr.box.x + tr.box.w / 2, oldCy = tr.box.y + tr.box.h / 2;
     const newCx = x + w / 2, newCy = y + h / 2;
     const movedAway = Math.hypot(newCx - oldCx, newCy - oldCy) > Math.max(tr.box.w, tr.box.h) * 0.35;
-    if (movedAway) recordImpostorAndDepoison(img);
+    const frameOldSig = extractPatch(img, AW, AH, tr.box.x * AW, tr.box.y * AH, tr.box.w * AW, tr.box.h * AH, false);
+    const prevLockedSig = tr.lastSig || (tr.bank[tr.activeIdx] && tr.bank[tr.activeIdx].sig) || null;
+    const usePrevSig = !movedAway && prevLockedSig && compareSigs(prevLockedSig, trueSig) < 0.74;
+    const visuallyDifferent = usePrevSig || compareSigs(frameOldSig, trueSig) < 0.74;
+    // In 3D games (Roblox), center corrections can be close spatially while pointing at a completely different subject!
+    if (movedAway || visuallyDifferent) {
+      recordImpostorAndDepoison(img, trueSig, usePrevSig ? prevLockedSig : null, !movedAway);
+    }
+    tr.lastSig = trueSig;
 
-    const trueSig = extractPatch(img, AW, AH, x * AW, y * AH, w * AW, h * AH, true);
     tr.corrCount++;
     const needsAnchor = !tr.bank.some(b => b.isAnchor);
     const corrView = {
@@ -1426,7 +1698,7 @@ function buildStandaloneLocalHtml(): string {
     learnFlashUntil = performance.now() + 1400;
     resetController();
     pushLogEvent("learning", "learning", "Correzione " + sourceTag + " #" + tr.corrCount, "Impostori bloccati: " + tr.negBank.length + "/" + MAX_NEG + " · vista corretta protetta");
-    showHudToast("CORREZIONE " + sourceTag + " #" + tr.corrCount + " · Impostore bloccato (" + tr.negBank.length + "/" + MAX_NEG + ")");
+    showHudToast("CORREZIONE " + sourceTag + " #" + tr.corrCount + " · Impostori (" + tr.negBank.length + "/" + MAX_NEG + ")");
     renderGallery();
     syncButtons();
     scheduleDiskSave();
@@ -1437,8 +1709,8 @@ function buildStandaloneLocalHtml(): string {
     const cr = contentRect;
     const ax = clamp(cr.x + screenNx * cr.w, 0.04, 0.96);
     const ay = clamp(cr.y + screenNy * cr.h, 0.04, 0.96);
-    const bw = tr.status !== "idle" ? tr.box.w : 0.09;
-    const bh = tr.status !== "idle" ? tr.box.h : 0.12;
+    const bw = tr.status !== "idle" ? Math.max(tr.box.w, (tr.anchorSize.w || 0.09) * 0.78) : 0.09;
+    const bh = tr.status !== "idle" ? Math.max(tr.box.h, (tr.anchorSize.h || 0.12) * 0.78) : 0.12;
     applyCorrectionBox({ x: ax - bw / 2, y: ay - bh / 2, w: bw, h: bh }, sourceTag);
   }
 
@@ -1446,11 +1718,11 @@ function buildStandaloneLocalHtml(): string {
     if (!stream || vid.readyState < 2 || tr.status === "idle") return;
     drawVideoToAnalysis();
     const img = aCtx.getImageData(0, 0, AW, AH).data;
-    recordImpostorAndDepoison(img);
+    recordImpostorAndDepoison(img, null);
     tr.status = "lost"; tr.lost = 1.6; tr.streak = 0; tr.pending = null; tr.conf = 0;
     resetController();
-    pushLogEvent("warning", "searching", "Impostore Bloccato (" + sourceTag + ")", "Blacklist " + tr.negBank.length + "/" + MAX_NEG + " · ricerca del vero soggetto avviata");
-    showHudToast("IMPOSTORE BLOCCATO (" + sourceTag + ") · Ricerca vero soggetto...");
+    pushLogEvent("warning", "searching", "Impostore Bloccato (" + sourceTag + ")", "Blacklist " + tr.negBank.length + "/" + MAX_NEG + " · esclusione zona 2.8s · ricerca avviata");
+    showHudToast("IMPOSTORE BLOCCATO (" + sourceTag + ") · " + tr.negBank.length + "/" + MAX_NEG);
     renderGallery();
     syncButtons();
     scheduleDiskSave();
@@ -1459,16 +1731,20 @@ function buildStandaloneLocalHtml(): string {
   function handleBridgeActions(actions) {
     if (!Array.isArray(actions) || !actions.length) return;
     for (const act of actions) {
-      if (act.type === "correct_cursor") {
-        applyInGamePoint(act.nx, act.ny, "F9");
+      const keyTag = act.key ? hkLabel(act.key) : "";
+      if (act.type === "correct_auto") {
+        if (cfg.mode === "relative_fps") applyInGamePoint(0.5, 0.5, keyTag || hkLabel(cfg.hotkeys.correctAuto));
+        else applyInGamePoint(act.nx, act.ny, keyTag || hkLabel(cfg.hotkeys.correctAuto));
+      } else if (act.type === "correct_cursor") {
+        applyInGamePoint(act.nx, act.ny, keyTag || hkLabel(cfg.hotkeys.correctCursor));
       } else if (act.type === "correct_center") {
-        applyInGamePoint(0.5, 0.5, "F10");
+        applyInGamePoint(0.5, 0.5, keyTag || hkLabel(cfg.hotkeys.correctCenter));
       } else if (act.type === "correct_mouse4") {
         if (!cfg.useMouse4) continue;
         if (cfg.mode === "relative_fps") applyInGamePoint(0.5, 0.5, "Mouse4");
         else applyInGamePoint(act.nx, act.ny, "Mouse4");
       } else if (act.type === "blacklist_current") {
-        blacklistCurrentAndSearch("F7");
+        blacklistCurrentAndSearch(keyTag || hkLabel(cfg.hotkeys.blacklist));
       }
     }
   }
@@ -1497,6 +1773,7 @@ function buildStandaloneLocalHtml(): string {
       streak: 0, pending: null,
       bank: [anchor, ...keptViews].slice(0, MAX_BANK),
       negBank: keptNegs,
+      exclZones: [],
       corrCount: keptCorr,
       trail: [{ x: x + w / 2, y: y + h / 2 }]
     };
@@ -1544,9 +1821,26 @@ function buildStandaloneLocalHtml(): string {
     syncButtons();
   }
 
+  function isInHudEdge(cx, cy) {
+    if (!cfg.ignoreHud) return false;
+    if (cx < 0.035 || cx > 0.965 || cy < 0.035 || cy > 0.965) return true;
+    return (cx < 0.22 || cx > 0.78) && (cy < 0.20 || cy > 0.82);
+  }
+  function isInExclZone(cx, cy) {
+    if (!tr.exclZones || !tr.exclZones.length) return false;
+    for (let i = 0; i < tr.exclZones.length; i++) {
+      const z = tr.exclZones[i];
+      if (Math.hypot(cx - z.cx, cy - z.cy) < z.r) return true;
+    }
+    return false;
+  }
+
   function stepCV(dt) {
     if (tr.status === "idle" || tr.bank.length === 0) return;
     tr.step++;
+    if (tr.exclZones && tr.exclZones.length) {
+      tr.exclZones = tr.exclZones.map(z => ({ ...z, ttl: z.ttl - dt })).filter(z => z.ttl > 0);
+    }
     const img = aCtx.getImageData(0, 0, AW, AH).data;
     const bw = Math.max(6, tr.box.w * AW), bh = Math.max(6, tr.box.h * AH);
 
@@ -1579,11 +1873,15 @@ function buildStandaloneLocalHtml(): string {
       step = rec ? 5 : 3;
     }
 
-    let bestObj = -1, bestM = { comb: 0, vis: 0, bestH: 0, idH: 0, bestIdx: 0, negSim: 0 }, bx = clamp(px, 0, AW - bw), by = clamp(py, 0, AH - bh);
+    let bestObj = -1, bestM = { comb: 0, rawBest: 0, vis: 0, bestH: 0, idH: 0, bestIdx: 0, negSim: 0, negIdx: -1 }, bx = clamp(px, 0, AW - bw), by = clamp(py, 0, AH - bh);
     const coarsePeaks = [];
     const diag = Math.max(1, Math.hypot(maxX - minX, maxY - minY));
     for (let sy = minY; sy <= maxY; sy += step) {
+      const candCy = (sy + bh * 0.5) / AH;
       for (let sx = minX; sx <= maxX; sx += step) {
+        const candCx = (sx + bw * 0.5) / AW;
+        if (rec && isInExclZone(candCx, candCy)) continue;
+        if (globalScan && isInHudEdge(candCx, candCy)) continue;
         const m = scoreGallery(extractPatch(img, AW, AH, sx, sy, bw, bh, false), tr.bank, tr.negBank);
         if (m.idH < 0.35 && m.bestH < 0.45) continue;
         if (m.comb > 0.35) coarsePeaks.push({ x: sx, y: sy, s: m.comb });
@@ -1601,7 +1899,11 @@ function buildStandaloneLocalHtml(): string {
       const fMinX = Math.max(0, Math.floor(bx - step)), fMaxX = Math.min(Math.floor(AW - bw), Math.ceil(bx + step));
       const fMinY = Math.max(0, Math.floor(by - step)), fMaxY = Math.min(Math.floor(AH - bh), Math.ceil(by + step));
       for (let sy = fMinY; sy <= fMaxY; sy++) {
+        const candCy = (sy + bh * 0.5) / AH;
         for (let sx = fMinX; sx <= fMaxX; sx++) {
+          const candCx = (sx + bw * 0.5) / AW;
+          if (rec && isInExclZone(candCx, candCy)) continue;
+          if (globalScan && isInHudEdge(candCx, candCy)) continue;
           const m = scoreGallery(extractPatch(img, AW, AH, sx, sy, bw, bh, false), tr.bank, tr.negBank);
           if (m.idH < 0.35 && m.bestH < 0.45) continue;
           const obj = m.comb - (globalScan ? 0 : (Math.hypot(sx - px, sy - py) / diag) * 0.06);
@@ -1612,10 +1914,15 @@ function buildStandaloneLocalHtml(): string {
     tr.conf = clamp(bestM.comb, 0, 1);
     tr.peakMargin = Math.max(0, tr.conf - secondBest);
 
-    const blockedByNeg = bestM.negSim >= 0.76;
+    const bestCx = (bx + bw * 0.5) / AW, bestCy = (by + bh * 0.5) / AH;
+    const blockedByNeg = bestM.negSim >= 0.72 || (bestM.negSim >= 0.56 && (bestM.rawBest - bestM.negSim) < 0.12);
+    const blockedByNegRec = bestM.negSim >= 0.62 || (bestM.negSim >= 0.50 && (bestM.rawBest - bestM.negSim) < 0.14);
+    if ((blockedByNeg || (rec && blockedByNegRec)) && bestM.negIdx >= 0 && tr.negBank[bestM.negIdx] && tr.step % 15 === 0) {
+      tr.negBank[bestM.negIdx].hits = Math.min(999, (tr.negBank[bestM.negIdx].hits || 1) + 1);
+    }
 
-    // Strict 3-frame Re-acquisition (requires strong visual structure + identity + NOT an impostor)
-    if (rec && !blockedByNeg && tr.conf >= 0.70 && bestM.idH >= 0.60 && bestM.vis >= 0.62 && bestM.negSim < 0.68) {
+    // Strict 3-frame Re-acquisition (requires strong visual structure + identity + uniqueness + NOT an impostor/excluded)
+    if (rec && !blockedByNegRec && !isInExclZone(bestCx, bestCy) && tr.conf >= 0.70 && bestM.idH >= 0.60 && bestM.vis >= 0.62 && tr.peakMargin >= 0.05) {
       const cBox = { x: clamp(bx / AW, 0, 1 - tr.box.w), y: clamp(by / AH, 0, 1 - tr.box.h), w: tr.box.w, h: tr.box.h };
       const ok = tr.pending && Math.hypot(cBox.x - tr.pending.x, cBox.y - tr.pending.y) < 0.12;
       tr.streak = ok ? tr.streak + 1 : 1;
@@ -1639,7 +1946,7 @@ function buildStandaloneLocalHtml(): string {
       bestM.vis >= (largeJump ? 0.66 : 0.44);
 
     if (passLock) {
-      // Conservative Foreground-Dominant Scale Adaptation (only when lock is high-conf & unambiguous)
+      // Conservative Foreground-Dominant Scale Adaptation (clamped >= MIN_SCALE = 0.65x to prevent box collapse)
       let nextW = tr.box.w, nextH = tr.box.h;
       if (tr.conf >= 0.74 && tr.peakMargin >= 0.06) {
         const cpx = bx + bw / 2, cpy = by + bh / 2;
@@ -1651,7 +1958,7 @@ function buildStandaloneLocalHtml(): string {
           const cw = tr.box.w * fw, ch = tr.box.h * fh;
           const rw = cw / Math.max(0.02, tr.anchorSize.w), rh = ch / Math.max(0.02, tr.anchorSize.h);
           const asp = rw / Math.max(0.05, rh);
-          if (rw < 0.40 || rw > 2.40 || rh < 0.40 || rh > 2.40 || asp < 0.65 || asp > 1.55) continue;
+          if (rw < MIN_SCALE || rw > 2.40 || rh < MIN_SCALE || rh > 2.40 || asp < 0.65 || asp > 1.55) continue;
           const cbw = cw * AW, cbh = ch * AH, cx0 = cpx - cbw / 2, cy0 = cpy - cbh / 2;
           if (cbw < 6 || cbh < 6 || cx0 < 0 || cy0 < 0 || cx0 + cbw > AW || cy0 + cbh > AH) continue;
           const sm = scoreGallery(extractPatch(img, AW, AH, cx0, cy0, cbw, cbh, false), tr.bank, tr.negBank);
@@ -1659,8 +1966,8 @@ function buildStandaloneLocalHtml(): string {
           if (sc > bestSc + 0.010) { bestSc = sc; bfw = fw; bfh = fh; }
         }
         if (bfw !== 1 || bfh !== 1) {
-          const tw = clamp(tr.box.w * bfw, Math.max(0.024, tr.anchorSize.w * 0.40), Math.min(0.68, tr.anchorSize.w * 2.40));
-          const th = clamp(tr.box.h * bfh, Math.max(0.028, tr.anchorSize.h * 0.40), Math.min(0.68, tr.anchorSize.h * 2.40));
+          const tw = clamp(tr.box.w * bfw, Math.max(0.024, tr.anchorSize.w * MIN_SCALE), Math.min(0.68, tr.anchorSize.w * 2.40));
+          const th = clamp(tr.box.h * bfh, Math.max(0.028, tr.anchorSize.h * MIN_SCALE), Math.min(0.68, tr.anchorSize.h * 2.40));
           nextW = tr.box.w + (tw - tr.box.w) * 0.18;
           nextH = tr.box.h + (th - tr.box.h) * 0.18;
         }
@@ -1685,6 +1992,9 @@ function buildStandaloneLocalHtml(): string {
       tr.lost = 0; tr.streak = 0; tr.pending = null;
       tr.activeIdx = bestM.bestIdx;
       if (tr.bank[bestM.bestIdx]) tr.bank[bestM.bestIdx].hits++;
+      if (tr.step % 4 === 0 || !tr.lastSig) {
+        tr.lastSig = extractPatch(img, AW, AH, tr.box.x * AW, tr.box.y * AH, tr.box.w * AW, tr.box.h * AH, false);
+      }
 
       tr.trail.push({ x: ncx, y: ncy });
       if (tr.trail.length > 36) tr.trail.shift();
@@ -1828,13 +2138,15 @@ function buildStandaloneLocalHtml(): string {
 
   function updateBridgeBadge() {
     const el = document.getElementById("bridgeStatus");
+    const pLbl = hkLabel(cfg.hotkeys.pause);
+    const hkSum = [hkLabel(cfg.hotkeys.correctAuto), hkLabel(cfg.hotkeys.blacklist), pLbl].filter(x => x !== "Disattivo").join(" / ");
     if (bridgeErr) { el.textContent = "Errore connessione bridge locale"; el.className = "badge"; el.style.color = "#F43F5E"; }
-    else if (pausedF8) { el.textContent = "In pausa (premi F8 per riprendere)"; el.className = "badge paused"; el.style.color = ""; }
+    else if (pausedF8) { el.textContent = "In pausa (premi " + pLbl + " per riprendere)"; el.className = "badge paused"; el.style.color = ""; }
     else if (userHandOverride) { el.textContent = "Mano utente rilevata (pausa 0.4s)"; el.className = "badge hand"; el.style.color = ""; }
-    else { el.textContent = "Bridge Attivo · Tasti In-Game ON (F9/F10/M4/F7)"; el.className = "badge"; el.style.color = ""; }
+    else { el.textContent = "Bridge Attivo · " + (hkSum || "Tasti Personalizzati"); el.className = "badge"; el.style.color = ""; }
   }
 
-  // Always poll /ping quickly when streaming so in-game hotkeys (F9/F10/Mouse4/F7/F8) work immediately!
+  // Always poll /ping quickly when streaming so in-game hotkeys (NumPad / Mouse4) work immediately!
   let lastPing = 0;
   setInterval(() => {
     const now = performance.now();
@@ -1894,6 +2206,21 @@ function buildStandaloneLocalHtml(): string {
       ctx.strokeStyle = "rgba(148,163,184,0.4)"; ctx.lineWidth = 1;
       ctx.beginPath(); ctx.moveTo(SW / 2 - 12, SH / 2); ctx.lineTo(SW / 2 + 12, SH / 2);
       ctx.moveTo(SW / 2, SH / 2 - 12); ctx.lineTo(SW / 2, SH / 2 + 12); ctx.stroke();
+
+      if (tr.exclZones && tr.exclZones.length) {
+        ctx.save();
+        ctx.strokeStyle = "rgba(244,63,94,0.65)";
+        ctx.fillStyle = "rgba(244,63,94,0.08)";
+        ctx.lineWidth = 1.5;
+        ctx.setLineDash([5, 4]);
+        for (const z of tr.exclZones) {
+          const rx = z.r * SW, ry = z.r * SH;
+          ctx.beginPath();
+          ctx.ellipse(z.cx * SW, z.cy * SH, rx, ry, 0, 0, Math.PI * 2);
+          ctx.fill(); ctx.stroke();
+        }
+        ctx.restore();
+      }
 
       if (tr.trail.length > 1) {
         ctx.strokeStyle = liveVis.trail; ctx.lineWidth = 2;
@@ -2099,7 +2426,7 @@ function buildStandaloneLocalHtml(): string {
     const np = {
       id: "prof-" + Date.now() + "-" + Math.floor(Math.random() * 10000),
       name, appName, createdAt: Date.now(), updatedAt: Date.now(),
-      cfg: { mode: cfg.mode, sens: cfg.sens, smooth: cfg.smooth, dead: cfg.dead, minM: cfg.minM, antiW: cfg.antiW, maxStep: cfg.maxStep, minC: cfg.minC, invY: cfg.invY, useMouse4: cfg.useMouse4, beep: cfg.beep },
+      cfg: cloneCfgForProfile(),
       anchorSize: { w: 0.1, h: 0.1 }, views: [], negatives: [], corrCount: 0
     };
     pStore.profiles.unshift(np);
@@ -2136,7 +2463,7 @@ function buildStandaloneLocalHtml(): string {
     snapshotActiveProfileToStore();
     const act = getActiveProf();
     const slug = act.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 32) || "profilo";
-    dlFile(JSON.stringify({ format: "aerotrack-local-profile-v7", exportedAt: new Date().toISOString(), profile: act, sessions: pStore.sessions.filter(s => s.profileId === act.id) }, null, 2), "aerotrack-profilo-" + slug + ".json", "application/json;charset=utf-8");
+    dlFile(JSON.stringify({ format: "aerotrack-local-profile-v8", exportedAt: new Date().toISOString(), profile: act, sessions: pStore.sessions.filter(s => s.profileId === act.id) }, null, 2), "aerotrack-profilo-" + slug + ".json", "application/json;charset=utf-8");
   };
   document.getElementById("btnProfImp").onclick = () => document.getElementById("fileImportProf").click();
   document.getElementById("fileImportProf").onchange = e => {
@@ -2182,13 +2509,24 @@ function buildStandaloneLocalHtml(): string {
     persistStoreNow(true);
   };
 
+  function bindHkSelect(elId, field) {
+    document.getElementById(elId).onchange = e => {
+      cfg.hotkeys[field] = e.target.value;
+      syncHotkeysUi();
+      pushBridgeConfig();
+      scheduleDiskSave();
+    };
+  }
+  bindHkSelect("hkCorrectAuto", "correctAuto");
+  bindHkSelect("hkBlacklist", "blacklist");
+  bindHkSelect("hkPause", "pause");
+  bindHkSelect("hkCorrectCursor", "correctCursor");
+  bindHkSelect("hkCorrectCenter", "correctCenter");
+
   document.getElementById("chkArmed").onchange = e => { cfg.armed = e.target.checked; if (!cfg.armed) resetController(); };
-  document.getElementById("chkMouse4").onchange = e => { cfg.useMouse4 = e.target.checked; scheduleDiskSave(); };
-  document.getElementById("chkBeep").onchange = e => {
-    cfg.beep = e.target.checked;
-    fetch("/config", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ beep: cfg.beep }) }).catch(() => {});
-    scheduleDiskSave();
-  };
+  document.getElementById("chkMouse4").onchange = e => { cfg.useMouse4 = e.target.checked; pushBridgeConfig(); scheduleDiskSave(); };
+  document.getElementById("chkBeep").onchange = e => { cfg.beep = e.target.checked; pushBridgeConfig(); scheduleDiskSave(); };
+  document.getElementById("chkIgnoreHud").onchange = e => { cfg.ignoreHud = e.target.checked; scheduleDiskSave(); };
   document.getElementById("chkInvY").onchange = e => { cfg.invY = e.target.checked; scheduleDiskSave(); };
   document.getElementById("modeRel").onclick = () => {
     cfg.mode = "relative_fps"; resetController(); syncCfgSlidersFromState(); scheduleDiskSave();
@@ -2259,6 +2597,7 @@ function buildStandaloneLocalHtml(): string {
     if (t === "INPUT" || t === "SELECT" || t === "TEXTAREA") return;
     if (e.key === "Escape") { tr = makeIdleTracker(true); resetController(); renderGallery(); syncButtons(); }
   });
+  syncCfgSlidersFromState();
   renderGallery();
   syncButtons();
   loadProfilesFromDisk();
@@ -2270,24 +2609,24 @@ function buildStandaloneLocalHtml(): string {
 
 /**
  * Generates `aerotrack_local.py` — ZERO-DEPENDENCY Python 3 server + native Windows
- * physical-mouse hand-override hook (WH_MOUSE_LL checking LLMHF_INJECTED == 0).
+ * physical-mouse hand-override hook (WH_MOUSE_LL checking LLMHF_INJECTED == 0) +
+ * customizable NumPad global hotkeys (Num 1 / Num 2 / Num 3 default, F-keys OFF).
  */
 export function generateLocalBridgeScript(port = 8765): string {
   const htmlJson = JSON.stringify(buildStandaloneLocalHtml());
 
   return `#!/usr/bin/env python3
 """
-AeroTrack Locale v7 — Profili su PC, Sessioni Separate, Anti-Errore & Tasti In-Game (http://127.0.0.1:${port})
+AeroTrack Locale v8 — Anti-Impostore 48 Slot, NumPad In-Game & Profili PC (http://127.0.0.1:${port})
 Nessuna libreria esterna richiesta su Windows! Usa solo Python 3 standard.
-I profili (viste, foto, impostori bloccati, impostazioni e log per sessione) vengono salvati
+I profili (viste, foto, 48 impostori con miniature, tasti NumPad e log per sessione) vengono salvati
 automaticamente nel file locale 'aerotrack_profiles.json' accanto a questo script.
 
-Tasti rapidi globali direttamente DENTRO il gioco (senza Alt-Tab):
-    - F9     : Correggi subito sul cursore OS + memorizza errore in blacklist impostori
-    - F10    : Correggi subito al centro mirino 3D (giochi FPS/TPS) + memorizza errore
-    - Mouse4 : Correzione istantanea col tasto laterale del mouse (auto 2D/3D)
-    - F7     : Blocca subito il bersaglio sbagliato attuale (impostore) e cerca il vero soggetto
-    - F8     : Pausa / Riprendi controllo mouse OS
+Tasti rapidi globali predefiniti su tastierino numerico (personalizzabili nella console, F1-F12 disattivi):
+    - Num 1 (o Mouse4) : Correggi Auto (3D = centro mirino, 2D = cursore) + blocca impostore precedente
+    - Num 2            : Blocca subito l'impostore attuale (esclusione zona 2.8s) e cerca il vero soggetto
+    - Num 3            : Pausa / Riprendi controllo mouse OS
+    - Num 4 / Num 5    : Forza correzione su Cursore / Centro 3D
 
 Avvio (Windows):
     python aerotrack_local.py
@@ -2310,7 +2649,7 @@ IS_WINDOWS = platform.system() == "Windows"
 LOCAL_HTML = ${htmlJson}.encode("utf-8")
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__)) if "__file__" in globals() else os.getcwd()
 PROFILES_PATH = os.path.join(SCRIPT_DIR, "aerotrack_profiles.json")
-MAX_PROFILES_BYTES = 16 * 1024 * 1024
+MAX_PROFILES_BYTES = 20 * 1024 * 1024
 
 paused_by_hotkey = False
 beep_enabled = True
@@ -2319,21 +2658,55 @@ USER_OVERRIDE_HOLD_SEC = 0.40
 
 actions_lock = threading.Lock()
 profiles_lock = threading.Lock()
+config_lock = threading.Lock()
 pending_actions = []
+
+VK_MAP = {
+    "NUMPAD0": 0x60,
+    "NUMPAD1": 0x61,
+    "NUMPAD2": 0x62,
+    "NUMPAD3": 0x63,
+    "NUMPAD4": 0x64,
+    "NUMPAD5": 0x65,
+    "NUMPAD6": 0x66,
+    "NUMPAD7": 0x67,
+    "NUMPAD8": 0x68,
+    "NUMPAD9": 0x69,
+    "NUMPAD_MUL": 0x6A,
+    "NUMPAD_ADD": 0x6B,
+    "NUMPAD_SUB": 0x6D,
+    "NUMPAD_DEC": 0x6E,
+    "NUMPAD_DIV": 0x6F,
+    "MOUSE4": 0x05,
+    "MOUSE5": 0x06,
+    "F7": 0x76,
+    "F8": 0x77,
+    "F9": 0x78,
+    "F10": 0x79,
+}
+
+hotkey_config = {
+    "correctAuto": "NUMPAD1",
+    "blacklist": "NUMPAD2",
+    "pause": "NUMPAD3",
+    "correctCursor": "NUMPAD4",
+    "correctCenter": "NUMPAD5",
+    "useMouse4": True,
+}
 
 
 def load_profiles_file() -> dict:
     with profiles_lock:
         if not os.path.exists(PROFILES_PATH):
-            return {"version": 7, "activeProfileId": "profile-default", "profiles": [], "sessions": []}
+            return {"version": 8, "activeProfileId": "profile-default", "profiles": [], "sessions": []}
         try:
             with open(PROFILES_PATH, "r", encoding="utf-8") as f:
                 data = json.load(f)
             if isinstance(data, dict) and isinstance(data.get("profiles"), list):
                 return data
         except Exception as exc:
-            print("[AeroTrack v7] Avviso lettura profili:", exc)
-        return {"version": 7, "activeProfileId": "profile-default", "profiles": [], "sessions": []}
+            print("[AeroTrack v8] Avviso lettura profili:", exc)
+        return {"version": 8, "activeProfileId": "profile-default", "profiles": [], "sessions": []}
 
 
 def save_profiles_file(data: dict) -> bool:
@@ -2345,7 +2718,7 @@ def save_profiles_file(data: dict) -> bool:
             os.replace(tmp_path, PROFILES_PATH)
             return True
         except Exception as exc:
-            print("[AeroTrack v7] Errore salvataggio profili:", exc)
+            print("[AeroTrack v8] Errore salvataggio profili:", exc)
             return False
 
 
@@ -2391,11 +2764,10 @@ if IS_WINDOWS:
         pass
 
     MOUSEEVENTF_MOVE = 0x0001
-    VK_XBUTTON1 = 0x05
-    VK_F7 = 0x76
-    VK_F8 = 0x77
-    VK_F9 = 0x78
-    VK_F10 = 0x79
+    VK_NUMPAD1 = VK_MAP["NUMPAD1"]
+    VK_NUMPAD2 = VK_MAP["NUMPAD2"]
+    VK_NUMPAD3 = VK_MAP["NUMPAD3"]
+    VK_XBUTTON1 = VK_MAP["MOUSE4"]
     WH_MOUSE_LL = 14
     WM_MOUSEMOVE = 0x0200
     LLMHF_INJECTED = 0x00000001
@@ -2466,38 +2838,60 @@ if IS_WINDOWS:
         user32.UnhookWindowsHookEx(hook)
 
     def start_hotkey_monitor():
-        """Background 40Hz Windows global hotkey listener for direct in-game correction without Alt-Tab."""
+        """Background 40Hz Windows global hotkey listener with live-reconfigurable NumPad/Mouse bindings."""
         global paused_by_hotkey
-        keys = [VK_F7, VK_F8, VK_F9, VK_F10, VK_XBUTTON1]
-        prev = {k: False for k in keys}
-        last_fire = {k: 0.0 for k in keys}
+        prev = {}
+        last_fire = {}
         while True:
             now = time.monotonic()
-            for vk in keys:
+            with config_lock:
+                snap = dict(hotkey_config)
+
+            active_binds = []
+            for act_name in ("correctAuto", "blacklist", "pause", "correctCursor", "correctCenter"):
+                kname = snap.get(act_name, "NONE")
+                vk = VK_MAP.get(kname)
+                if vk:
+                    active_binds.append((act_name, kname, vk))
+            if snap.get("useMouse4", True):
+                if not any(vk == VK_XBUTTON1 for _, _, vk in active_binds):
+                    active_binds.append(("mouse4", "MOUSE4", VK_XBUTTON1))
+
+            seen_vks = set()
+            for act_name, kname, vk in active_binds:
+                if vk in seen_vks:
+                    continue
+                seen_vks.add(vk)
                 down = bool(user32.GetAsyncKeyState(vk) & 0x8000)
-                if down and not prev[vk] and (now - last_fire[vk]) >= 0.24:
+                was_down = prev.get(vk, False)
+                if down and not was_down and (now - last_fire.get(vk, 0.0)) >= 0.24:
                     last_fire[vk] = now
-                    if vk == VK_F8:
+                    if act_name == "pause":
                         paused_by_hotkey = not paused_by_hotkey
-                        print("[AeroTrack v6] Controllo mouse:", "IN PAUSA (F8)" if paused_by_hotkey else "ATTIVO (F8)")
+                        print(f"[AeroTrack v8] Controllo mouse ({kname}):", "IN PAUSA" if paused_by_hotkey else "ATTIVO")
                         play_beep([(480, 60)] if paused_by_hotkey else [(760, 60)])
-                    elif vk == VK_F9:
+                    elif act_name == "correctAuto":
                         nx, ny = get_cursor_norm()
-                        push_action({"type": "correct_cursor", "nx": round(nx, 4), "ny": round(ny, 4)})
-                        print(f"[AeroTrack v6] Correzione F9 su cursore ({nx:.2f}, {ny:.2f})")
+                        push_action({"type": "correct_auto", "key": kname, "nx": round(nx, 4), "ny": round(ny, 4)})
+                        print(f"[AeroTrack v8] Correzione Auto ({kname}) ({nx:.2f}, {ny:.2f})")
+                        play_beep([(920, 50), (1180, 65)])
+                    elif act_name == "correctCursor":
+                        nx, ny = get_cursor_norm()
+                        push_action({"type": "correct_cursor", "key": kname, "nx": round(nx, 4), "ny": round(ny, 4)})
+                        print(f"[AeroTrack v8] Correzione Cursore ({kname}) ({nx:.2f}, {ny:.2f})")
                         play_beep([(980, 65)])
-                    elif vk == VK_F10:
-                        push_action({"type": "correct_center", "nx": 0.5, "ny": 0.5})
-                        print("[AeroTrack v6] Correzione F10 su centro mirino 3D")
+                    elif act_name == "correctCenter":
+                        push_action({"type": "correct_center", "key": kname, "nx": 0.5, "ny": 0.5})
+                        print(f"[AeroTrack v8] Correzione Centro 3D ({kname})")
                         play_beep([(880, 50), (1180, 65)])
-                    elif vk == VK_XBUTTON1:
+                    elif act_name == "mouse4":
                         nx, ny = get_cursor_norm()
-                        push_action({"type": "correct_mouse4", "nx": round(nx, 4), "ny": round(ny, 4)})
-                        print(f"[AeroTrack v6] Correzione Mouse4 ({nx:.2f}, {ny:.2f})")
+                        push_action({"type": "correct_mouse4", "key": "MOUSE4", "nx": round(nx, 4), "ny": round(ny, 4)})
+                        print(f"[AeroTrack v8] Correzione Mouse4 ({nx:.2f}, {ny:.2f})")
                         play_beep([(940, 55)])
-                    elif vk == VK_F7:
-                        push_action({"type": "blacklist_current"})
-                        print("[AeroTrack v6] Impostore bloccato (F7) — avvio Re-ID")
+                    elif act_name == "blacklist":
+                        push_action({"type": "blacklist_current", "key": kname})
+                        print(f"[AeroTrack v8] Impostore bloccato ({kname}) — esclusione 2.8s & Re-ID")
                         play_beep([(420, 55), (320, 70)])
                 prev[vk] = down
             time.sleep(0.025)
@@ -2629,9 +3023,23 @@ class BridgeHandler(BaseHTTPRequestHandler):
             return
 
         if self.path.startswith("/config"):
-            if isinstance(msg, dict) and "beep" in msg:
-                beep_enabled = bool(msg["beep"])
-            self._send_json(200, {"ok": True, "beep": beep_enabled})
+            if isinstance(msg, dict):
+                if "beep" in msg:
+                    beep_enabled = bool(msg["beep"])
+                with config_lock:
+                    if "useMouse4" in msg:
+                        hotkey_config["useMouse4"] = bool(msg["useMouse4"])
+                    hk = msg.get("hotkeys")
+                    if isinstance(hk, dict):
+                        for field in ("correctAuto", "blacklist", "pause", "correctCursor", "correctCenter"):
+                            val = hk.get(field)
+                            if isinstance(val, str) and (val == "NONE" or val in VK_MAP):
+                                hotkey_config[field] = val
+                    snap_hk = dict(hotkey_config)
+            else:
+                with config_lock:
+                    snap_hk = dict(hotkey_config)
+            self._send_json(200, {"ok": True, "beep": beep_enabled, "hotkeys": snap_hk})
             return
 
         if not self.path.startswith("/aim"):
@@ -2672,11 +3080,11 @@ def main():
         threading.Thread(target=start_hotkey_monitor, daemon=True).start()
     url = f"http://{HOST}:{PORT}"
     server = ReusableHTTPServer((HOST, PORT), BridgeHandler)
-    print(f"AeroTrack Locale v7 (Profili PC + Sessioni Separate + Tasti In-Game) attivo su {url}")
+    print(f"AeroTrack Locale v8 (Anti-Impostore 48 Slot + NumPad + Profili PC) attivo su {url}")
     print(f"Archivio profili e log: {PROFILES_PATH}")
     print("Apertura automatica della console nel browser...")
     if IS_WINDOWS:
-        print("Tasti globali in gioco (senza Alt-Tab): F9=Cursore · F10=Centro 3D · Mouse4=Auto · F7=Blocca Impostore · F8=Pausa\\n")
+        print("Tasti globali NumPad (F1-F12 disattivi): Num 1 / Mouse4 = Correggi Auto · Num 2 = Blocca Impostore · Num 3 = Pausa\\n")
     try:
         threading.Timer(0.6, lambda: webbrowser.open(url)).start()
         server.serve_forever()

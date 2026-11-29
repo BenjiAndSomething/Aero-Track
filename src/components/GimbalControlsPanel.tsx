@@ -16,6 +16,7 @@ import type {
 import { MAX_MEMORY_VIEWS, MAX_NEGATIVE_VIEWS } from "../engine/trackerCore";
 import type {
   MemorizedViewSummary,
+  NegativeSummary,
   TelemetrySnapshot,
 } from "../types/tracking";
 
@@ -31,6 +32,8 @@ interface GimbalControlsPanelProps {
   onResetMemory: () => void;
   correctionMode: boolean;
   onToggleCorrectionMode: () => void;
+  onBlacklistCurrent: () => void;
+  onRemoveNegative: (negativeId: string) => void;
   onClearNegatives: () => void;
   onUploadReferencePhotos: (files: FileList) => void;
   onRemoveReferenceView: (viewId: string) => void;
@@ -78,6 +81,8 @@ export function GimbalControlsPanel({
   onResetMemory,
   correctionMode,
   onToggleCorrectionMode,
+  onBlacklistCurrent,
+  onRemoveNegative,
   onClearNegatives,
   onUploadReferencePhotos,
   onRemoveReferenceView,
@@ -282,24 +287,34 @@ export function GimbalControlsPanel({
             </div>
           )}
 
-          {/* Direct Correction & Hard-Negative Error Learning */}
+          {/* Direct Correction & 48-Slot Hard-Negative Impostor Blacklist */}
           <div className="pt-1.5 mt-0.5 border-t border-[#1E2736]/80 flex flex-col gap-1.5">
-            <button
-              type="button"
-              onClick={onToggleCorrectionMode}
-              disabled={telemetry.status === "idle"}
-              aria-pressed={correctionMode}
-              className={`w-full inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold rounded-md border transition-colors whitespace-nowrap disabled:opacity-40 ${
-                correctionMode
-                  ? "bg-rose-500/20 border-rose-400/70 text-rose-200"
-                  : "bg-[#0D1118] hover:bg-[#1A2232] border-[#2A364B] text-slate-200"
-              }`}
-            >
-              <Crosshair className="w-3.5 h-3.5 text-rose-400" />
-              {correctionMode
-                ? "Clicca ora sul VERO soggetto..."
-                : "Correggi Soggetto (Shift+Click)"}
-            </button>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={onToggleCorrectionMode}
+                disabled={telemetry.status === "idle"}
+                aria-pressed={correctionMode}
+                className={`flex-1 inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold rounded-md border transition-colors whitespace-nowrap disabled:opacity-40 ${
+                  correctionMode
+                    ? "bg-rose-500/20 border-rose-400/70 text-rose-200"
+                    : "bg-[#0D1118] hover:bg-[#1A2232] border-[#2A364B] text-slate-200"
+                }`}
+              >
+                <Crosshair className="w-3.5 h-3.5 text-rose-400" />
+                {correctionMode ? "Clicca sul VERO..." : "Correggi (Shift+Click)"}
+              </button>
+              <button
+                type="button"
+                onClick={onBlacklistCurrent}
+                disabled={telemetry.status === "idle"}
+                title="Segna il soggetto attuale come impostore, crea zona di esclusione e cerca il vero bersaglio"
+                className="inline-flex items-center justify-center gap-1 px-2.5 py-1.5 text-xs font-medium text-rose-300 bg-rose-500/10 hover:bg-rose-500/20 disabled:opacity-40 border border-rose-500/35 rounded-md transition-colors whitespace-nowrap"
+              >
+                <ShieldAlert className="w-3.5 h-3.5" />
+                Impostore
+              </button>
+            </div>
             <div className="flex items-center justify-between text-[11px] text-slate-400">
               <span className="inline-flex items-center gap-1">
                 <ShieldAlert className="w-3 h-3 text-amber-400" />
@@ -323,6 +338,20 @@ export function GimbalControlsPanel({
                 </button>
               )}
             </div>
+            {(telemetry.negatives?.length ?? 0) > 0 && (
+              <div
+                aria-label="Miniature impostori bloccati"
+                className="grid grid-cols-5 gap-1.5 max-h-28 overflow-y-auto pr-0.5 pt-0.5"
+              >
+                {telemetry.negatives!.map((neg) => (
+                  <ImpostorSwatchCard
+                    key={neg.id}
+                    entry={neg}
+                    onRemove={() => onRemoveNegative(neg.id)}
+                  />
+                ))}
+              </div>
+            )}
           </div>
         </div>
       </div>
@@ -504,6 +533,18 @@ export function GimbalControlsPanel({
           onChange={() => onChange({ ...config, autoZoom: !config.autoZoom })}
         />
         <ToggleRow
+          id="toggle-ignore-hud"
+          label="Ignora bordi/HUD in Re-ID"
+          description="Evita falsi riagganci su minimappe, barre vita o icone agli angoli."
+          checked={config.ignoreHudEdges !== false}
+          onChange={() =>
+            onChange({
+              ...config,
+              ignoreHudEdges: config.ignoreHudEdges === false,
+            })
+          }
+        />
+        <ToggleRow
           id="toggle-thirds-grid"
           label="Griglia regola dei terzi"
           description="Mostra guide ottiche di composizione nel mirino."
@@ -574,6 +615,59 @@ function AspectSwatchCard({
       )}
       <span className="mt-1 text-[10px] font-medium text-slate-300 truncate max-w-full">
         {view.poseLabel}
+      </span>
+    </div>
+  );
+}
+
+function ImpostorSwatchCard({
+  entry,
+  onRemove,
+}: {
+  entry: NegativeSummary;
+  onRemove: () => void;
+}) {
+  const n = entry.previewSize || 6;
+  const cells: string[] = [];
+  if (!entry.previewDataUrl) {
+    for (let i = 0; i < n * n; i++) {
+      const r = entry.previewRgb[i * 3] ?? 32;
+      const g = entry.previewRgb[i * 3 + 1] ?? 20;
+      const b = entry.previewRgb[i * 3 + 2] ?? 24;
+      cells.push(`rgb(${r},${g},${b})`);
+    }
+  }
+
+  return (
+    <div className="relative flex flex-col items-center p-1 rounded border border-rose-500/45 bg-[#120B0F]">
+      <button
+        type="button"
+        onClick={onRemove}
+        aria-label={`Rimuovi impostore ${entry.label}`}
+        className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-[#0D1118] border border-rose-500/60 text-slate-300 hover:text-rose-400 hover:border-rose-400 flex items-center justify-center"
+      >
+        <X className="w-2.5 h-2.5" />
+      </button>
+      {entry.previewDataUrl ? (
+        <img
+          src={entry.previewDataUrl}
+          alt={entry.label}
+          className="w-full aspect-square object-cover rounded-xs"
+        />
+      ) : (
+        <div
+          aria-hidden="true"
+          className="w-full aspect-square grid rounded-xs overflow-hidden"
+          style={{ gridTemplateColumns: `repeat(${n}, minmax(0, 1fr))` }}
+        >
+          {cells.map((bg, idx) => (
+            <span key={idx} style={{ backgroundColor: bg }} />
+          ))}
+        </div>
+      )}
+      <span className="mt-0.5 text-[9px] font-mono text-rose-300 truncate max-w-full">
+        {entry.label}
+        {entry.hitCount > 1 ? ` ×${entry.hitCount}` : ""}
       </span>
     </div>
   );
