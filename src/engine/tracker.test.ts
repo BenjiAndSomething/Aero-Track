@@ -1480,7 +1480,213 @@ test("v8 profileStore migrates legacy v7 raw signature negatives seamlessly and 
   assert.ok(pyScript.includes("MAX_NEG = 48"), "Standalone console must use 48-slot impostor blacklist");
   assert.ok(pyScript.includes("lNorm:") && pyScript.includes("discW:"), "Standalone console must serialize real lNorm/discW keys losslessly");
   assert.ok(pyScript.includes("negGalleryWrap"), "Standalone console must include visible impostor thumbnail gallery");
+  assert.ok(pyScript.includes("v8.1"), "Standalone console must advertise v8.1");
+  assert.ok(pyScript.includes("corrGrace") && pyScript.includes("trueClearlyWins"), "Standalone console must include v8.1 grace window & relative dominance guard");
 });
+
+test("v8.1 overlapping re-centering correction NEVER self-poisons negativeBank, stays locked, and auto-purges prior conflicting impostors", () => {
+  const w = 160;
+  const h = 90;
+  const subjectBox = { x: 0.486, y: 0.455, w: 0.1, h: 0.12 }; // center (0.536, 0.515) like user's log
+  const trueRed: [number, number, number] = [235, 42, 68];
+
+  const frame = makeSyntheticFrameMulti(w, h, [
+    { ...subjectBox, color: trueRed, stripe: "horizontal" },
+  ]);
+
+  let tracker = initTrackerOnBox(frame, subjectBox, "RobloxTarget");
+  assert.equal(tracker.status, "locked");
+  assert.equal(tracker.negativeBank.length, 0);
+
+  // User presses Num 1 at screen center (0.500, 0.500) — only ~3.9% shift (>60% overlapping the same subject!)
+  const recenteredBox = { x: 0.45, y: 0.44, w: 0.1, h: 0.12 };
+  tracker = applyUserCorrection(tracker, frame, recenteredBox);
+
+  assert.equal(tracker.status, "locked");
+  assert.equal(
+    tracker.negativeBank.length,
+    0,
+    "Overlapping re-centering correction on same subject MUST NOT poison negativeBank"
+  );
+  assert.ok(
+    (tracker.correctionGraceSec ?? 0) > 0.5,
+    "Expected 0.65s correction grace window to be active"
+  );
+
+  // Step 25 subsequent frames (~0.83s, extending beyond grace window) -> must stay locked with high confidence!
+  for (let i = 0; i < 25; i++) {
+    tracker = stepTracker(tracker, frame, 1 / 30);
+    assert.equal(
+      tracker.status,
+      "locked",
+      `Expected tracker to remain locked after re-centering on frame ${i}, got ${tracker.status}`
+    );
+  }
+  assert.ok(tracker.confidence >= 0.8, `Expected high confidence after re-centering, got ${tracker.confidence}`);
+  assert.equal(tracker.correctionGraceSec, 0, "Expected grace window to decay cleanly to 0 after 0.83s");
+
+  // Now simulate an older poisoned profile where the true subject's own signature was accidentally in negativeBank
+  const poisonedTracker = {
+    ...tracker,
+    negativeBank: [
+      {
+        id: "neg-poison-1",
+        label: "Imp. #1",
+        signature: tracker.memoryBank[0].signature,
+        previewRgb: tracker.memoryBank[0].previewRgb,
+        previewSize: tracker.memoryBank[0].previewSize,
+        hitCount: 5,
+        createdAt: Date.now(),
+      },
+    ],
+  };
+
+  // Pressing Num 1 correction over the true subject MUST auto-purge the conflicting impostor!
+  let healed = applyUserCorrection(poisonedTracker, frame, subjectBox);
+  assert.equal(
+    healed.negativeBank.length,
+    0,
+    "User correction must auto-purge conflicting impostor entries matching the true subject"
+  );
+  for (let i = 0; i < 12; i++) {
+    healed = stepTracker(healed, frame, 1 / 30);
+  }
+  assert.equal(healed.status, "locked");
+});
+
+test("v8.1 correction while lost/searching and Num 2 while lost NEVER pollute negativeBank", () => {
+  const w = 160;
+  const h = 90;
+  const subjectBox = { x: 0.44, y: 0.44, w: 0.12, h: 0.14 };
+  const trueRed: [number, number, number] = [235, 42, 68];
+
+  const frame = makeSyntheticFrameMulti(w, h, [
+    { ...subjectBox, color: trueRed, stripe: "horizontal" },
+  ]);
+  const emptyFrame = makeSyntheticFrameMulti(w, h, []);
+
+  let tracker = initTrackerOnBox(frame, subjectBox, "Target");
+  // Force into lost state with a stale exclusion zone
+  for (let i = 0; i < 36; i++) {
+    tracker = stepTracker(tracker, emptyFrame, 0.05);
+  }
+  assert.equal(tracker.status, "lost");
+  tracker = {
+    ...tracker,
+    exclusionZones: [{ x: 0.5, y: 0.5, radius: 0.15, remainingSec: 2.5 }],
+  };
+
+  // Pressing Num 2 (blacklistCurrentTarget) while ALREADY lost must NOT add to negativeBank and must clear stale zones!
+  const afterSafeNum2 = blacklistCurrentTarget(tracker, frame);
+  assert.equal(
+    afterSafeNum2.negativeBank.length,
+    0,
+    "Num 2 while lost must NEVER add stale box to negativeBank"
+  );
+  assert.equal(
+    afterSafeNum2.exclusionZones.length,
+    0,
+    "Num 2 while lost should clear stale exclusion zones for clean Re-ID"
+  );
+
+  // Pressing Num 1 correction while lost over the visible subject must NOT pollute negativeBank and must stay locked!
+  let recovered = applyUserCorrection(tracker, frame, subjectBox);
+  assert.equal(recovered.status, "locked");
+  assert.equal(
+    recovered.negativeBank.length,
+    0,
+    "Correction while lost/searching must NEVER blacklist the stale box"
+  );
+  assert.equal(
+    recovered.exclusionZones.length,
+    0,
+    "Correction must clear overlapping exclusion zones around the corrected target"
+  );
+
+  for (let i = 0; i < 15; i++) {
+    recovered = stepTracker(recovered, frame, 1 / 30);
+  }
+  assert.equal(recovered.status, "locked");
+});
+
+test("v8.1 relative-only anti-impostor scoring stays locked & re-acquires on shared 3D background while still rejecting the actual impostor", () => {
+  const w = 160;
+  const h = 90;
+  // Bright shared background (simulating bright Roblox arena floor/sky taking up part of each patch)
+  const makeSharedBgFrame = (objs: SyntheticObject[]): FrameBuffer => {
+    const data = new Uint8ClampedArray(w * h * 4);
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const idx = (y * w + x) * 4;
+        data[idx] = 155;
+        data[idx + 1] = 175;
+        data[idx + 2] = 195;
+        data[idx + 3] = 255;
+      }
+    }
+    for (const obj of objs) {
+      const x0 = Math.max(0, Math.floor(obj.x * w));
+      const y0 = Math.max(0, Math.floor(obj.y * h));
+      const x1 = Math.min(w, Math.ceil((obj.x + obj.w) * w));
+      const y1 = Math.min(h, Math.ceil((obj.y + obj.h) * h));
+      // Draw inner character occupying 65% of box so 35% of the patch is shared arena background!
+      const padX = Math.floor((x1 - x0) * 0.18);
+      const padY = Math.floor((y1 - y0) * 0.18);
+      for (let y = y0 + padY; y < y1 - padY; y++) {
+        for (let x = x0 + padX; x < x1 - padX; x++) {
+          const idx = (y * w + x) * 4;
+          data[idx] = obj.color[0];
+          data[idx + 1] = obj.color[1];
+          data[idx + 2] = obj.color[2];
+          data[idx + 3] = 255;
+        }
+      }
+    }
+    return { width: w, height: h, data };
+  };
+
+  const trueBox = { x: 0.18, y: 0.4, w: 0.12, h: 0.16 };
+  const impBox = { x: 0.7, y: 0.4, w: 0.12, h: 0.16 };
+  const trueColor: [number, number, number] = [225, 32, 58];
+  const impColor: [number, number, number] = [40, 195, 75];
+
+  const bothFrame = makeSharedBgFrame([
+    { ...trueBox, color: trueColor },
+    { ...impBox, color: impColor },
+  ]);
+
+  // Tracker accidentally locked on green impostor; user corrects onto red true subject -> green impostor blacklisted
+  let tracker = initTrackerOnBox(bothFrame, impBox, "RobloxHero");
+  tracker = applyUserCorrection(tracker, bothFrame, trueBox);
+  assert.equal(tracker.status, "locked");
+  assert.equal(tracker.negativeBank.length, 1);
+
+  // True subject stays locked smoothly over 20 frames despite shared bright arena background!
+  for (let i = 0; i < 20; i++) {
+    tracker = stepTracker(tracker, bothFrame, 1 / 30);
+    assert.equal(tracker.status, "locked");
+  }
+
+  // Occlude true subject leaving ONLY the green impostor -> must refuse to lock on impostor
+  const onlyImpFrame = makeSharedBgFrame([{ ...impBox, color: impColor }]);
+  for (let i = 0; i < 36; i++) {
+    tracker = stepTracker(tracker, onlyImpFrame, 0.05);
+  }
+  assert.notEqual(tracker.status, "locked", "Must still reject the green impostor on shared background");
+
+  // True subject returns at a new position -> must cleanly re-acquire despite shared background!
+  const returnedFrame = makeSharedBgFrame([
+    { x: 0.42, y: 0.46, w: trueBox.w, h: trueBox.h, color: trueColor },
+    { ...impBox, color: impColor },
+  ]);
+  for (let i = 0; i < 10; i++) {
+    tracker = stepTracker(tracker, returnedFrame, 1 / 30);
+  }
+  assert.equal(tracker.status, "locked");
+  const cx = tracker.box.x + tracker.box.w * 0.5;
+  assert.ok(Math.abs(cx - 0.48) < 0.06, `Expected re-acquire on true subject near x=0.48, got ${cx.toFixed(2)}`);
+});
+
 
 
 

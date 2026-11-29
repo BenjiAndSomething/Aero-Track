@@ -111,6 +111,7 @@ export interface TrackerState {
   scaleRatio: number; // Current box scale vs initial anchor box
   depthTrend: DepthTrend;
   lostSeconds: number;
+  correctionGraceSec?: number;
   label: string;
   trail: Array<{ x: number; y: number }>;
 }
@@ -209,6 +210,7 @@ export function createIdleTracker(
     scaleRatio: 1,
     depthTrend: "steady",
     lostSeconds: 0,
+    correctionGraceSec: 0,
     label: preservedLabel,
     trail: [],
   };
@@ -577,6 +579,7 @@ export function initTrackerOnBox(
     scaleRatio: 1,
     depthTrend: "steady",
     lostSeconds: 0,
+    correctionGraceSec: 0,
     label,
     trail: [{ x: cx, y: cy }],
   };
@@ -746,25 +749,45 @@ export function applyUserCorrection(
   const trueSig = extractSignature(frame, correctedBox);
   const truePreview = extractPreviewSwatch(frame, correctedBox);
 
-  let nextNegativeBank = [...prev.negativeBank];
-  let nextExclusionZones = [...prev.exclusionZones];
+  // Step A (v8.1): User's explicit correction ALWAYS wins — auto-purge any conflicting
+  // impostor entries and overlapping exclusion zones around the corrected target!
+  let nextNegativeBank = prev.negativeBank.filter(
+    (neg) => compareNegativeMatch(neg.signature, trueSig) < 0.65
+  );
+  const clearZoneRad = Math.max(w, h) * 0.6;
+  let nextExclusionZones = prev.exclusionZones.filter(
+    (z) => Math.hypot(nextCx - z.x, nextCy - z.y) > z.radius + clearZoneRad
+  );
   let wrongSig: TargetSignature | null = null;
 
-  if (recordWrongBoxAsNegative && prev.status !== "idle") {
+  // Step B (v8.1): Only capture previous box as an impostor if tracker was actually LOCKED
+  // on a genuinely distinct object (never when searching/lost, never on overlapping re-centering,
+  // and NEVER if candidateOldSig resembles trueSig under shift-tolerant compareNegativeMatch!).
+  if (recordWrongBoxAsNegative && prev.status === "locked") {
     const prevCx = prev.box.x + prev.box.w * 0.5;
     const prevCy = prev.box.y + prev.box.h * 0.5;
     const dist = Math.hypot(nextCx - prevCx, nextCy - prevCy);
-    const minSep = Math.max(prev.box.w, prev.box.h) * 0.25;
+    const wellSeparated = dist >= Math.max(prev.box.w, prev.box.h, w, h) * 1.05;
     const frameOldSig = extractSignature(frame, prev.box);
     const candidateOldSig =
-      dist < minSep &&
+      !wellSeparated &&
       prev.signature &&
-      compareTwoSignatures(prev.signature, trueSig) < 0.74
+      compareNegativeMatch(prev.signature, trueSig) < 0.55
         ? prev.signature
         : frameOldSig;
-    const visuallyDifferent = compareTwoSignatures(candidateOldSig, trueSig) < 0.74;
 
-    if (dist >= minSep || visuallyDifferent) {
+    // Self-immunity guard: never blacklist anything that resembles the true subject
+    // OR any user-verified photo/previous correction of the true subject!
+    const selfConflictSim = compareNegativeMatch(candidateOldSig, trueSig);
+    const matchesVerifiedView = prev.memoryBank.some(
+      (v) => v.isUserReference && compareNegativeMatch(v.signature, candidateOldSig) >= 0.65
+    );
+    const genuinelyDifferentObject =
+      selfConflictSim < 0.55 &&
+      !matchesVerifiedView &&
+      (wellSeparated || candidateOldSig === prev.signature);
+
+    if (genuinelyDifferentObject) {
       wrongSig = candidateOldSig;
       const negIdx = nextNegativeBank.length + 1;
       const negPreview =
@@ -799,7 +822,7 @@ export function applyUserCorrection(
       nextNegativeBank = insertNegativeEntry(nextNegativeBank, negEntry);
 
       // Add a temporary exclusion zone around the rejected impostor when spatially distinct
-      if (dist >= minSep) {
+      if (wellSeparated) {
         nextExclusionZones = [
           ...nextExclusionZones,
           {
@@ -813,13 +836,15 @@ export function applyUserCorrection(
     }
   }
 
-  // Strictly de-poison views that resemble the rejected impostor unless they clearly match trueSig
+  // Strictly de-poison auto-learned views that resemble the rejected impostor, while
+  // protecting user references and any view matching trueSig.
   let cleanedBank = prev.memoryBank;
   if (wrongSig) {
     cleanedBank = prev.memoryBank.filter((v) => {
+      if (v.isUserReference) return true;
       const simWrong = compareNegativeMatch(v.signature, wrongSig!);
       const simTrue = compareTwoSignatures(v.signature, trueSig);
-      return simWrong < 0.68 || simTrue >= 0.78;
+      return simWrong < 0.72 || simTrue >= 0.72;
     });
   }
 
@@ -875,6 +900,7 @@ export function applyUserCorrection(
     scaleRatio: correctedView.scaleRatio,
     depthTrend: "steady",
     lostSeconds: 0,
+    correctionGraceSec: 0.65,
     label: prev.label || "Soggetto corretto",
     trail: [{ x: nextCx, y: nextCy }],
   };
@@ -890,6 +916,20 @@ export function blacklistCurrentTarget(
   frame: FrameBuffer
 ): TrackerState {
   if (prev.status === "idle") return prev;
+
+  // v8.1 Safety: If already searching/lost (nothing locked), NEVER pollute negativeBank with an empty/stale box!
+  // Instead clear stale exclusion zones and kick off a clean global Re-ID scan.
+  if (prev.status !== "locked") {
+    return {
+      ...prev,
+      status: "lost",
+      exclusionZones: [],
+      reacquireStreak: 0,
+      pendingReacquireBox: null,
+      lostSeconds: 1.6,
+      correctionGraceSec: 0,
+    };
+  }
 
   const wrongSig = extractSignature(frame, prev.box);
   const negIdx = prev.negativeBank.length + 1;
@@ -916,9 +956,9 @@ export function blacklistCurrentTarget(
     },
   ].slice(-8);
 
-  // De-poison auto-learned views matching the rejected impostor (preserve at least 1 anchor/ref if all match)
+  // De-poison auto-learned views matching the rejected impostor while preserving user photos & at least 1 anchor/ref
   const filteredBank = prev.memoryBank.filter(
-    (v) => compareNegativeMatch(v.signature, wrongSig) < 0.68
+    (v) => v.isUserReference || compareNegativeMatch(v.signature, wrongSig) < 0.72
   );
   const nextBank =
     filteredBank.length > 0
@@ -935,6 +975,7 @@ export function blacklistCurrentTarget(
     pendingReacquireBox: null,
     confidence: 0,
     lostSeconds: 1.6,
+    correctionGraceSec: 0,
   };
 }
 
@@ -1159,6 +1200,8 @@ export function stepTracker(
   const stepCount = prev.stepCount + 1;
   const ignoreHudEdges = options.ignoreHudEdges !== false;
   const minScale = clamp(options.minScaleRatio ?? MIN_SCALE_RATIO, 0.45, 0.95);
+  const nextGraceSec = Math.max(0, (prev.correctionGraceSec ?? 0) - dt);
+  const inCorrectionGrace = nextGraceSec > 0;
 
   // Decay active temporary spatial exclusion zones
   const activeZones: ExclusionZone[] = [];
@@ -1505,34 +1548,43 @@ export function stepTracker(
     ).toFixed(2)
   );
 
-  // 6. Hardened Anti-Impostor Identity Gate (Shift-Tolerant + Relative Margin + Exclusion Zone)
+  // 6. Relative-Margin Anti-Impostor Identity Gate (v8.1: Immune to Shared 3D Background!)
   const jumpDistPx = Math.hypot(subX - predX, subY - predY);
   const largeJump = !isRecovering && jumpDistPx > Math.max(bwPx, bhPx) * 1.45;
   const relMargin = bestMatch.rawPositiveScore - bestMatch.impostorSim;
 
+  // True subject clearly beats impostor -> NEVER hard-block due to shared 3D floor/sky!
+  const trueClearlyWins = bestMatch.rawPositiveScore >= 0.78 && relMargin >= 0.12;
+  const trueClearlyWinsReId = bestMatch.rawPositiveScore >= 0.80 && relMargin >= 0.14;
+
   const blockedByNegativeLocked =
-    bestMatch.impostorSim >= 0.72 ||
-    (bestMatch.impostorSim >= 0.64 && relMargin < 0.12);
+    !inCorrectionGrace &&
+    !trueClearlyWins &&
+    ((bestMatch.impostorSim >= 0.66 && relMargin < 0.10) ||
+      (bestMatch.impostorSim >= 0.84 && relMargin < 0.16));
 
   const blockedByNegativeReId =
-    bestMatch.impostorSim >= 0.62 ||
-    (bestMatch.impostorSim >= 0.56 && relMargin < 0.14);
+    !trueClearlyWinsReId &&
+    ((bestMatch.impostorSim >= 0.62 && relMargin < 0.14) ||
+      (bestMatch.impostorSim >= 0.80 && relMargin < 0.20));
 
   const isNormalPass =
     !isRecovering &&
     !blockedByNegativeLocked &&
-    confidence >= (largeJump ? 0.74 : 0.56) &&
-    bestMatch.bestHistSim >= (largeJump ? 0.62 : 0.50) &&
-    bestMatch.anchorHistSim >= (largeJump ? 0.56 : 0.45);
+    (inCorrectionGrace
+      ? bestMatch.rawPositiveScore >= 0.42
+      : confidence >= (largeJump ? 0.74 : 0.56) &&
+        bestMatch.bestHistSim >= (largeJump ? 0.62 : 0.50) &&
+        bestMatch.anchorHistSim >= (largeJump ? 0.56 : 0.45));
 
   const isStrictReacquirePass =
     isRecovering &&
     bestObjective > 0 &&
     !blockedByNegativeReId &&
     confidence >= 0.66 &&
-    peakMargin >= 0.05 &&
-    bestMatch.bestHistSim >= 0.60 &&
-    bestMatch.anchorHistSim >= 0.54;
+    (peakMargin >= 0.025 || confidence >= 0.76) &&
+    bestMatch.bestHistSim >= 0.58 &&
+    bestMatch.anchorHistSim >= 0.52;
 
   if (isStrictReacquirePass) {
     const candBox: NormalizedBox = {
@@ -1560,6 +1612,7 @@ export function stepTracker(
         confidence,
         peakMargin,
         lostSeconds: prev.lostSeconds + dt,
+        correctionGraceSec: 0,
       };
     }
 
@@ -1591,6 +1644,7 @@ export function stepTracker(
       peakMargin,
       scaleRatio,
       lostSeconds: 0,
+      correctionGraceSec: 0,
       trail: [{ x: measCx, y: measCy }],
     };
   }
@@ -1756,6 +1810,7 @@ export function stepTracker(
       scaleRatio,
       depthTrend,
       lostSeconds: 0,
+      correctionGraceSec: nextGraceSec,
       trail: nextTrail,
     };
   }
@@ -1790,6 +1845,7 @@ export function stepTracker(
     peakMargin,
     scaleRatio,
     lostSeconds: nextLostSeconds,
+    correctionGraceSec: 0,
   };
 }
 
@@ -2083,13 +2139,16 @@ function scoreScratchAgainstGallery(
     }
   }
 
-  // Discriminative relative-margin penalty: aggressively suppresses impostors even when shifted
-  if (impostorSim > 0.52) {
-    const basePen = Math.pow((impostorSim - 0.52) / 0.48, 1.25) * 0.52;
+  // v8.1 Relative-Only Anti-Impostor Suppression:
+  // If the candidate matches the true subject clearly better than any impostor
+  // (rawPositiveScore >= 0.78 && relMargin >= 0.12), apply ZERO penalty so shared
+  // 3D arena backgrounds (floor/sky/walls) never sabotage the true subject!
+  const relMarginScore = rawPositiveScore - impostorSim;
+  if (impostorSim > 0.62 && !(rawPositiveScore >= 0.78 && relMarginScore >= 0.12)) {
+    const closeness = clamp(1 - Math.max(0, relMarginScore) / 0.18, 0.25, 1.0);
+    const basePen = Math.pow((impostorSim - 0.62) / 0.38, 1.2) * 0.48 * closeness;
     const marginPen =
-      impostorSim >= rawPositiveScore - 0.14
-        ? (impostorSim - (rawPositiveScore - 0.14)) * 0.85
-        : 0;
+      relMarginScore < 0.12 ? (0.12 - relMarginScore) * 0.85 : 0;
     bestCombined = Math.max(0, bestCombined - basePen - marginPen);
   }
 

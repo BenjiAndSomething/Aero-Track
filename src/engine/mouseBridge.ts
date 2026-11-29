@@ -414,7 +414,7 @@ function buildStandaloneLocalHtml(): string {
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width,initial-scale=1" />
-<title>AeroTrack Locale v8 — Anti-Impostore 48 Slot, NumPad &amp; Profili PC</title>
+<title>AeroTrack Locale v8.1 — Anti-Autoavvelenamento, 48 Slot &amp; NumPad</title>
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
   body { background: #090C11; color: #F1F5F9; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; min-height: 100vh; display: flex; flex-direction: column; }
@@ -502,7 +502,7 @@ function buildStandaloneLocalHtml(): string {
 </head>
 <body>
 <header>
-  <div class="brand">AeroTrack Locale · v8 Anti-Impostore 48 Slot &amp; NumPad</div>
+  <div class="brand">AeroTrack Locale · v8.1 Anti-Impostore &amp; NumPad</div>
   <div id="bridgeStatus" class="badge">Bridge Attivo · Num 1 / Num 2 / Num 3</div>
 </header>
 <main>
@@ -511,7 +511,7 @@ function buildStandaloneLocalHtml(): string {
       <canvas id="view" width="1280" height="720"></canvas>
       <div id="overlay" class="overlay">
         <h2>Seleziona la finestra del gioco o lo schermo</h2>
-        <p>Motore v8 con Blacklist Impostori da 48 slot e miniature visibili, zona esclusione 2.8s anti-riaggancio, protezione bordi HUD e tasti in-game su tastierino numerico (<strong style="color:#FCD34D">Num 1</strong> Correggi · <strong style="color:#FDA4AF">Num 2</strong> Blocca Impostore · <strong style="color:#CBD5E1">Num 3</strong> Pausa).</p>
+        <p>Motore v8.1 protetto da auto-avvelenamento con Blacklist 48 slot, scoring relativo anti-sfondo 3D e tasti rapidi NumPad (<strong style="color:#FCD34D">Num 1</strong> Correggi · <strong style="color:#FDA4AF">Num 2</strong> Blocca Impostore · <strong style="color:#CBD5E1">Num 3</strong> Pausa).</p>
         <div class="btn-row">
           <button id="btnStartOverlay" class="primary">Seleziona Gioco / Schermo</button>
           <button id="btnPhotoOverlay" class="sky">Carica Foto Soggetto</button>
@@ -583,7 +583,7 @@ function buildStandaloneLocalHtml(): string {
     <div id="paneCtrl" class="tab-pane" style="display:flex;flex-direction:column;gap:11px">
       <div class="sec">
         <div class="sec-head">
-          <span>Telemetria v8</span>
+          <span>Telemetria v8.1</span>
           <span id="statusText" class="mono" style="color:#94A3B8">Pronto</span>
         </div>
         <div class="grid2">
@@ -1270,6 +1270,7 @@ function buildStandaloneLocalHtml(): string {
       negBank: keepNeg,
       exclZones: [],
       corrCount: keepCorr,
+      corrGrace: 0,
       trail: []
     };
   }
@@ -1476,10 +1477,12 @@ function buildStandaloneLocalHtml(): string {
         const ns = compareNegMatch(cand, nSig);
         if (ns > negSim) { negSim = ns; negIdx = n; }
       }
-      if (negSim > 0.50) {
-        const pen = Math.pow((negSim - 0.50) / 0.50, 1.25) * 0.52;
-        const relMargin = rawBest - negSim;
-        const marginPen = relMargin < 0.15 ? (0.15 - relMargin) * 0.75 : 0;
+      const relMargin = rawBest - negSim;
+      const trueClearlyWins = rawBest >= 0.78 && relMargin >= 0.12;
+      if (!trueClearlyWins && negSim > 0.62) {
+        const closeness = clamp(1 - Math.max(0, relMargin) / 0.25, 0.2, 1.0);
+        const pen = Math.pow((negSim - 0.62) / 0.38, 1.35) * 0.42 * closeness;
+        const marginPen = relMargin < 0.08 ? (0.08 - relMargin) * 0.65 : 0;
         best = Math.max(0, best - pen - marginPen);
       }
     }
@@ -1642,14 +1645,19 @@ function buildStandaloneLocalHtml(): string {
     const thumb = overrideSig ? synthThumbFromSig(overrideSig) : makeBoxThumb(tr.box);
     insertNegEntry(wrongSig, thumb);
     if (!skipExclZone) addExclusionZone(tr.box);
-    // Strict de-poisoning: remove any auto-learned view matching the impostor >= 0.68 (unless strongly matching true subject)
-    tr.bank = tr.bank.filter(v => {
-      if (v.isPhoto) return true;
+    // Safe de-poisoning (v8.1): protect user photos, prior corrections, and views matching trueSig; never wipe bank empty
+    const filtered = tr.bank.filter(v => {
+      if (v.isPhoto || v.isCorrection) return true;
       const simImp = compareNegMatch(v.sig, wrongSig);
-      if (trueSigOpt && compareSigs(v.sig, trueSigOpt) >= 0.78) return true;
-      if (v.isAnchor || v.isCorrection) return simImp < 0.76;
-      return simImp < 0.68;
+      if (trueSigOpt && compareSigs(v.sig, trueSigOpt) >= 0.72) return true;
+      if (v.isAnchor) return simImp < 0.78;
+      return simImp < 0.72;
     });
+    if (filtered.length > 0) tr.bank = filtered;
+    else if (tr.bank.length > 0) {
+      const keep = tr.bank.filter(v => v.isPhoto || v.isCorrection || v.isAnchor).slice(0, 1);
+      tr.bank = keep.length > 0 ? keep : tr.bank.slice(0, 1);
+    }
   }
 
   function applyCorrectionBox(box, sourceTag) {
@@ -1666,14 +1674,28 @@ function buildStandaloneLocalHtml(): string {
     const trueSig = extractPatch(img, AW, AH, x * AW, y * AH, w * AW, h * AH, true);
     const oldCx = tr.box.x + tr.box.w / 2, oldCy = tr.box.y + tr.box.h / 2;
     const newCx = x + w / 2, newCy = y + h / 2;
-    const movedAway = Math.hypot(newCx - oldCx, newCy - oldCy) > Math.max(tr.box.w, tr.box.h) * 0.35;
-    const frameOldSig = extractPatch(img, AW, AH, tr.box.x * AW, tr.box.y * AH, tr.box.w * AW, tr.box.h * AH, false);
-    const prevLockedSig = tr.lastSig || (tr.bank[tr.activeIdx] && tr.bank[tr.activeIdx].sig) || null;
-    const usePrevSig = !movedAway && prevLockedSig && compareSigs(prevLockedSig, trueSig) < 0.74;
-    const visuallyDifferent = usePrevSig || compareSigs(frameOldSig, trueSig) < 0.74;
-    // In 3D games (Roblox), center corrections can be close spatially while pointing at a completely different subject!
-    if (movedAway || visuallyDifferent) {
-      recordImpostorAndDepoison(img, trueSig, usePrevSig ? prevLockedSig : null, !movedAway);
+
+    // Step A (v8.1): User correction ALWAYS wins — auto-purge conflicting impostors & overlapping exclusion zones!
+    const beforeNegCount = tr.negBank.length;
+    tr.negBank = tr.negBank.filter(n => compareNegMatch(n.sig, trueSig) < 0.65);
+    const purgedNegs = beforeNegCount - tr.negBank.length;
+    const clearRad = Math.max(w, h) * 0.6;
+    tr.exclZones = (tr.exclZones || []).filter(z => Math.hypot(newCx - z.cx, newCy - z.cy) > z.r + clearRad);
+
+    // Step B (v8.1): Only capture previous box as impostor if tracker was actually LOCKED on a genuinely distinct object
+    // (NEVER when searching/lost, NEVER on overlapping re-centering, and NEVER if it matches trueSig or verified views!)
+    if (tr.status === "locked") {
+      const dist = Math.hypot(newCx - oldCx, newCy - oldCy);
+      const wellSeparated = dist >= Math.max(tr.box.w, tr.box.h, w, h) * 1.05;
+      const frameOldSig = extractPatch(img, AW, AH, tr.box.x * AW, tr.box.y * AH, tr.box.w * AW, tr.box.h * AH, false);
+      const prevLockedSig = tr.lastSig || (tr.bank[tr.activeIdx] && tr.bank[tr.activeIdx].sig) || null;
+      const usePrevSig = !wellSeparated && prevLockedSig && compareNegMatch(prevLockedSig, trueSig) < 0.55;
+      const candidateOldSig = usePrevSig ? prevLockedSig : frameOldSig;
+      const selfConflictSim = compareNegMatch(candidateOldSig, trueSig);
+      const matchesVerifiedView = tr.bank.some(v => (v.isPhoto || v.isCorrection) && compareNegMatch(v.sig, candidateOldSig) >= 0.65);
+      if (selfConflictSim < 0.55 && !matchesVerifiedView && (wellSeparated || usePrevSig)) {
+        recordImpostorAndDepoison(img, trueSig, usePrevSig ? prevLockedSig : null, !wellSeparated);
+      }
     }
     tr.lastSig = trueSig;
 
@@ -1691,14 +1713,16 @@ function buildStandaloneLocalHtml(): string {
     tr.status = "locked";
     tr.box = { x, y, w, h };
     tr.cx = newCx; tr.cy = newCy;
-    tr.vx = 0; tr.vy = 0; tr.conf = 0.99; tr.peakMargin = 0.3;
+    tr.vx = 0; tr.vy = 0; tr.conf = 0.99; tr.peakMargin = 0.35;
     tr.lost = 0; tr.streak = 0; tr.pending = null;
+    tr.corrGrace = 0.65;
     tr.trail = [{ x: newCx, y: newCy }];
     tr.activeIdx = Math.max(0, tr.bank.findIndex(b => b.id === corrView.id));
     learnFlashUntil = performance.now() + 1400;
     resetController();
-    pushLogEvent("learning", "learning", "Correzione " + sourceTag + " #" + tr.corrCount, "Impostori bloccati: " + tr.negBank.length + "/" + MAX_NEG + " · vista corretta protetta");
-    showHudToast("CORREZIONE " + sourceTag + " #" + tr.corrCount + " · Impostori (" + tr.negBank.length + "/" + MAX_NEG + ")");
+    const purgeNote = purgedNegs > 0 ? (" · puliti " + purgedNegs + " conflitti") : "";
+    pushLogEvent("learning", "learning", "Correzione " + sourceTag + " #" + tr.corrCount, "Impostori: " + tr.negBank.length + "/" + MAX_NEG + purgeNote + " · aggancio protetto");
+    showHudToast("CORREZIONE " + sourceTag + " #" + tr.corrCount + " · Impostori (" + tr.negBank.length + "/" + MAX_NEG + ")" + purgeNote);
     renderGallery();
     syncButtons();
     scheduleDiskSave();
@@ -1716,10 +1740,21 @@ function buildStandaloneLocalHtml(): string {
 
   function blacklistCurrentAndSearch(sourceTag) {
     if (!stream || vid.readyState < 2 || tr.status === "idle") return;
+    // v8.1 Safety: If not currently locked, NEVER pollute negBank with an empty/stale box!
+    if (tr.status !== "locked") {
+      tr.exclZones = [];
+      tr.status = "lost"; tr.lost = 1.6; tr.streak = 0; tr.pending = null; tr.conf = 0; tr.corrGrace = 0;
+      resetController();
+      pushLogEvent("warning", "searching", "Ricerca Pulita (" + sourceTag + ")", "Nessun bersaglio agganciato: zone escluse azzerate · ricerca Re-ID avviata");
+      showHudToast("RICERCA PULITA (" + sourceTag + ") · nessun impostore aggiunto");
+      renderGallery();
+      syncButtons();
+      return;
+    }
     drawVideoToAnalysis();
     const img = aCtx.getImageData(0, 0, AW, AH).data;
     recordImpostorAndDepoison(img, null);
-    tr.status = "lost"; tr.lost = 1.6; tr.streak = 0; tr.pending = null; tr.conf = 0;
+    tr.status = "lost"; tr.lost = 1.6; tr.streak = 0; tr.pending = null; tr.conf = 0; tr.corrGrace = 0;
     resetController();
     pushLogEvent("warning", "searching", "Impostore Bloccato (" + sourceTag + ")", "Blacklist " + tr.negBank.length + "/" + MAX_NEG + " · esclusione zona 2.8s · ricerca avviata");
     showHudToast("IMPOSTORE BLOCCATO (" + sourceTag + ") · " + tr.negBank.length + "/" + MAX_NEG);
@@ -1760,7 +1795,7 @@ function buildStandaloneLocalHtml(): string {
     const keptViews = tr.status === "idle"
       ? tr.bank.map(b => b.isAnchor ? { ...b, isAnchor: false } : b)
       : tr.bank.filter(b => b.isPhoto || b.isCorrection);
-    const keptNegs = tr.negBank.slice(0, MAX_NEG);
+    const keptNegs = tr.negBank.filter(n => compareNegMatch(n.sig, sig) < 0.65).slice(0, MAX_NEG);
     const keptCorr = tr.corrCount || 0;
     tr = {
       status: "locked",
@@ -1775,6 +1810,8 @@ function buildStandaloneLocalHtml(): string {
       negBank: keptNegs,
       exclZones: [],
       corrCount: keptCorr,
+      corrGrace: 0.45,
+      lastSig: sig,
       trail: [{ x: x + w / 2, y: y + h / 2 }]
     };
     resetController();
@@ -1838,6 +1875,8 @@ function buildStandaloneLocalHtml(): string {
   function stepCV(dt) {
     if (tr.status === "idle" || tr.bank.length === 0) return;
     tr.step++;
+    tr.corrGrace = Math.max(0, (tr.corrGrace || 0) - dt);
+    const inGrace = tr.corrGrace > 0;
     if (tr.exclZones && tr.exclZones.length) {
       tr.exclZones = tr.exclZones.map(z => ({ ...z, ttl: z.ttl - dt })).filter(z => z.ttl > 0);
     }
@@ -1915,21 +1954,24 @@ function buildStandaloneLocalHtml(): string {
     tr.peakMargin = Math.max(0, tr.conf - secondBest);
 
     const bestCx = (bx + bw * 0.5) / AW, bestCy = (by + bh * 0.5) / AH;
-    const blockedByNeg = bestM.negSim >= 0.72 || (bestM.negSim >= 0.56 && (bestM.rawBest - bestM.negSim) < 0.12);
-    const blockedByNegRec = bestM.negSim >= 0.62 || (bestM.negSim >= 0.50 && (bestM.rawBest - bestM.negSim) < 0.14);
+    const relMargin = bestM.rawBest - bestM.negSim;
+    const trueClearlyWins = bestM.rawBest >= 0.78 && relMargin >= 0.12;
+    const trueClearlyWinsRec = bestM.rawBest >= 0.80 && relMargin >= 0.14;
+    const blockedByNeg = !inGrace && !trueClearlyWins && ((bestM.negSim >= 0.66 && relMargin < 0.10) || (bestM.negSim >= 0.84 && relMargin < 0.16));
+    const blockedByNegRec = !trueClearlyWinsRec && ((bestM.negSim >= 0.62 && relMargin < 0.14) || (bestM.negSim >= 0.80 && relMargin < 0.20));
     if ((blockedByNeg || (rec && blockedByNegRec)) && bestM.negIdx >= 0 && tr.negBank[bestM.negIdx] && tr.step % 15 === 0) {
       tr.negBank[bestM.negIdx].hits = Math.min(999, (tr.negBank[bestM.negIdx].hits || 1) + 1);
     }
 
-    // Strict 3-frame Re-acquisition (requires strong visual structure + identity + uniqueness + NOT an impostor/excluded)
-    if (rec && !blockedByNegRec && !isInExclZone(bestCx, bestCy) && tr.conf >= 0.70 && bestM.idH >= 0.60 && bestM.vis >= 0.62 && tr.peakMargin >= 0.05) {
+    // Strict 3-frame Re-acquisition (v8.1: relative anti-impostor + relaxed uniqueness for real 3D scenes)
+    if (rec && !blockedByNegRec && !isInExclZone(bestCx, bestCy) && tr.conf >= 0.68 && bestM.idH >= 0.54 && bestM.vis >= 0.58 && (tr.peakMargin >= 0.025 || tr.conf >= 0.76)) {
       const cBox = { x: clamp(bx / AW, 0, 1 - tr.box.w), y: clamp(by / AH, 0, 1 - tr.box.h), w: tr.box.w, h: tr.box.h };
       const ok = tr.pending && Math.hypot(cBox.x - tr.pending.x, cBox.y - tr.pending.y) < 0.12;
       tr.streak = ok ? tr.streak + 1 : 1;
       tr.pending = cBox;
       if (tr.streak >= 3) {
         tr.status = "locked"; tr.box = cBox; tr.cx = cBox.x + cBox.w / 2; tr.cy = cBox.y + cBox.h / 2;
-        tr.vx = 0; tr.vy = 0; tr.lost = 0; tr.streak = 0; tr.pending = null; tr.trail = [{ x: tr.cx, y: tr.cy }];
+        tr.vx = 0; tr.vy = 0; tr.lost = 0; tr.streak = 0; tr.pending = null; tr.corrGrace = 0; tr.trail = [{ x: tr.cx, y: tr.cy }];
         tr.activeIdx = bestM.bestIdx;
         if (tr.bank[bestM.bestIdx]) tr.bank[bestM.bestIdx].hits++;
         resetController(); renderGallery(); syncButtons();
@@ -1940,10 +1982,11 @@ function buildStandaloneLocalHtml(): string {
     // Single-frame teleport / jump guard so passing lookalikes can't steal the box!
     const jumpDist = Math.hypot(bx - px, by - py);
     const largeJump = !rec && jumpDist > Math.max(bw, bh) * 1.35;
-    const passLock = !rec && !blockedByNeg &&
-      tr.conf >= (largeJump ? 0.76 : 0.56) &&
-      bestM.idH >= (largeJump ? 0.62 : 0.45) &&
-      bestM.vis >= (largeJump ? 0.66 : 0.44);
+    const passLock = !rec && !blockedByNeg && (inGrace
+      ? bestM.rawBest >= 0.42
+      : (tr.conf >= (largeJump ? 0.76 : 0.56) &&
+         bestM.idH >= (largeJump ? 0.62 : 0.45) &&
+         bestM.vis >= (largeJump ? 0.66 : 0.44)));
 
     if (passLock) {
       // Conservative Foreground-Dominant Scale Adaptation (clamped >= MIN_SCALE = 0.65x to prevent box collapse)
@@ -2030,7 +2073,7 @@ function buildStandaloneLocalHtml(): string {
       return;
     }
 
-    tr.lost += dt; tr.streak = 0; tr.pending = null; tr.depthTrend = "steady";
+    tr.lost += dt; tr.streak = 0; tr.pending = null; tr.depthTrend = "steady"; tr.corrGrace = 0;
     tr.status = tr.lost > 1.5 ? "lost" : "searching";
   }
 
@@ -2617,7 +2660,7 @@ export function generateLocalBridgeScript(port = 8765): string {
 
   return `#!/usr/bin/env python3
 """
-AeroTrack Locale v8 — Anti-Impostore 48 Slot, NumPad In-Game & Profili PC (http://127.0.0.1:${port})
+AeroTrack Locale v8.1 — Anti-Autoavvelenamento, 48 Slot, NumPad & Profili PC (http://127.0.0.1:${port})
 Nessuna libreria esterna richiesta su Windows! Usa solo Python 3 standard.
 I profili (viste, foto, 48 impostori con miniature, tasti NumPad e log per sessione) vengono salvati
 automaticamente nel file locale 'aerotrack_profiles.json' accanto a questo script.
@@ -2705,7 +2748,7 @@ def load_profiles_file() -> dict:
             if isinstance(data, dict) and isinstance(data.get("profiles"), list):
                 return data
         except Exception as exc:
-            print("[AeroTrack v8] Avviso lettura profili:", exc)
+            print("[AeroTrack v8.1] Avviso lettura profili:", exc)
         return {"version": 8, "activeProfileId": "profile-default", "profiles": [], "sessions": []}
 
 
@@ -2718,7 +2761,7 @@ def save_profiles_file(data: dict) -> bool:
             os.replace(tmp_path, PROFILES_PATH)
             return True
         except Exception as exc:
-            print("[AeroTrack v8] Errore salvataggio profili:", exc)
+            print("[AeroTrack v8.1] Errore salvataggio profili:", exc)
             return False
 
 
@@ -2868,30 +2911,30 @@ if IS_WINDOWS:
                     last_fire[vk] = now
                     if act_name == "pause":
                         paused_by_hotkey = not paused_by_hotkey
-                        print(f"[AeroTrack v8] Controllo mouse ({kname}):", "IN PAUSA" if paused_by_hotkey else "ATTIVO")
+                        print(f"[AeroTrack v8.1] Controllo mouse ({kname}):", "IN PAUSA" if paused_by_hotkey else "ATTIVO")
                         play_beep([(480, 60)] if paused_by_hotkey else [(760, 60)])
                     elif act_name == "correctAuto":
                         nx, ny = get_cursor_norm()
                         push_action({"type": "correct_auto", "key": kname, "nx": round(nx, 4), "ny": round(ny, 4)})
-                        print(f"[AeroTrack v8] Correzione Auto ({kname}) ({nx:.2f}, {ny:.2f})")
+                        print(f"[AeroTrack v8.1] Correzione Auto ({kname}) ({nx:.2f}, {ny:.2f})")
                         play_beep([(920, 50), (1180, 65)])
                     elif act_name == "correctCursor":
                         nx, ny = get_cursor_norm()
                         push_action({"type": "correct_cursor", "key": kname, "nx": round(nx, 4), "ny": round(ny, 4)})
-                        print(f"[AeroTrack v8] Correzione Cursore ({kname}) ({nx:.2f}, {ny:.2f})")
+                        print(f"[AeroTrack v8.1] Correzione Cursore ({kname}) ({nx:.2f}, {ny:.2f})")
                         play_beep([(980, 65)])
                     elif act_name == "correctCenter":
                         push_action({"type": "correct_center", "key": kname, "nx": 0.5, "ny": 0.5})
-                        print(f"[AeroTrack v8] Correzione Centro 3D ({kname})")
+                        print(f"[AeroTrack v8.1] Correzione Centro 3D ({kname})")
                         play_beep([(880, 50), (1180, 65)])
                     elif act_name == "mouse4":
                         nx, ny = get_cursor_norm()
                         push_action({"type": "correct_mouse4", "key": "MOUSE4", "nx": round(nx, 4), "ny": round(ny, 4)})
-                        print(f"[AeroTrack v8] Correzione Mouse4 ({nx:.2f}, {ny:.2f})")
+                        print(f"[AeroTrack v8.1] Correzione Mouse4 ({nx:.2f}, {ny:.2f})")
                         play_beep([(940, 55)])
                     elif act_name == "blacklist":
                         push_action({"type": "blacklist_current", "key": kname})
-                        print(f"[AeroTrack v8] Impostore bloccato ({kname}) — esclusione 2.8s & Re-ID")
+                        print(f"[AeroTrack v8.1] Azione Impostore ({kname}) — esclusione sicura & Re-ID")
                         play_beep([(420, 55), (320, 70)])
                 prev[vk] = down
             time.sleep(0.025)
@@ -3080,7 +3123,7 @@ def main():
         threading.Thread(target=start_hotkey_monitor, daemon=True).start()
     url = f"http://{HOST}:{PORT}"
     server = ReusableHTTPServer((HOST, PORT), BridgeHandler)
-    print(f"AeroTrack Locale v8 (Anti-Impostore 48 Slot + NumPad + Profili PC) attivo su {url}")
+    print(f"AeroTrack Locale v8.1 (Anti-Autoavvelenamento + 48 Slot + NumPad) attivo su {url}")
     print(f"Archivio profili e log: {PROFILES_PATH}")
     print("Apertura automatica della console nel browser...")
     if IS_WINDOWS:
