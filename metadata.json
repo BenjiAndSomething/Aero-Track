@@ -1,0 +1,6 @@
+{
+  "name": "AeroTrack — Sistema di Tracking AI e Gimbal Virtuale",
+  "description": "Software di tracciamento visivo stile gimbal e drone con selezione manuale dell'oggetto, inseguimento del puntatore, spostamento fluido della visuale, cattura schermo/app, memoria multi-vista anti-deriva, riconoscimento AI Gemini e comandi vocali trascritti.",
+  "requestFramePermissions": ["camera", "microphone", "display-capture"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
